@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -88,7 +87,7 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
             Column(
                 Modifier
                     .fillMaxSize()
-                    .safeDrawingPadding() // deja libre la zona de las cámaras
+                    .padding(bottom = LocalCameraSpace.current)
                     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.CenterHorizontally,

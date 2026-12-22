@@ -38,7 +38,7 @@ class PreviewActivity : ComponentActivity() {
         Player.hasQueue = true
         show()
         val night = intent.getBooleanExtra("night", false)
-        setContent { PlayerScreen(onSwipeUp = ::finish, night = night) }
+        setContent { CoverFrame { PlayerScreen(onSwipeUp = ::finish, night = night) } }
         window.decorView.postDelayed(::finish, 60_000)
     }
 

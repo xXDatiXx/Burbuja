@@ -23,7 +23,7 @@ class PlayerActivity : ComponentActivity() {
             hide(WindowInsets.Type.systemBars())
             systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        setContent { PlayerScreen(onSwipeUp = ::unlock) }
+        setContent { CoverFrame { PlayerScreen(onSwipeUp = ::unlock) } }
     }
 
     /** Al abrir el teléfono, Android intenta pasar el reproductor a la pantalla interna. */
