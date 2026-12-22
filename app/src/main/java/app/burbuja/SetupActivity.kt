@@ -102,12 +102,17 @@ class SetupActivity : ComponentActivity() {
             Text("Todo listo. Pon música, cierra el teléfono y enciende la pantalla externa.", style = text(16, 400), color = muted())
         }
 
+        Choice("Estilo", Style.entries.map { it to it.label }, Prefs.style, Prefs::saveStyle)
         Choice("Seguir visible en pausa", listOf(1 to "1 min", 5 to "5 min", 15 to "15 min", 30 to "30 min"), Prefs.pauseMinutes, Prefs::savePause)
         Choice("Color de la portada", listOf(0.5f to "Suave", 1f to "Normal", 1.35f to "Intenso"), Prefs.colorStrength, Prefs::saveColor)
         Choice("Burbujas", listOf(0 to "Ninguna", 3 to "Pocas", MAX_BUBBLES to "Todas"), Prefs.bubbles, Prefs::saveBubbles)
         Toggle(
             "Ver la cola sin desbloquear", "Cualquiera con tu teléfono podría ver las próximas canciones.",
             Prefs.queueWhileLocked, null, Prefs::saveQueueWhileLocked,
+        )
+        Toggle(
+            "Controles de pódcast", "En audios largos, los botones de los lados saltan 15 y 30 segundos.",
+            Prefs.speechControls, null, Prefs::saveSpeechControls,
         )
         if (apps.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Apps que abren el reproductor", style = text(18, 600))
@@ -119,7 +124,9 @@ class SetupActivity : ComponentActivity() {
             Text("Gestos", style = text(18, 600))
             listOf(
                 "Desliza la canción a los lados para cambiarla.",
-                "Toca dos veces la portada para pausar.",
+                "Toca la portada para abrir la app de música. Dos toques: pausar.",
+                "Toca la bocina para elegir dónde suena.",
+                "Si hay dos apps de música abiertas, las flechas cambian entre ellas.",
                 "Mantén pulsada la canción y mueve el dedo para el volumen.",
                 "Toca el botón de lista o el título para ver la cola.",
                 "Desliza hacia arriba para desbloquear.",

@@ -3,6 +3,7 @@ package app.burbuja
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
 
@@ -64,6 +65,16 @@ data class SkyColors(
                 glow = Color.hsv(hue2, 0.42f, 0.97f),
                 deep = Color.hsv(night, 0.74f, 0.15f),
             )
+        }
+
+        /** Luz de la zona donde va el panel, de 0 a 1: cuenta lo más claro, que es lo que estorba al texto. */
+        fun panelLight(art: Bitmap): Float {
+            val side = 12
+            val pixels = IntArray(side * side)
+            Bitmap.createScaledBitmap(art, side, side, true).copy(Bitmap.Config.ARGB_8888, false)
+                .getPixels(pixels, 0, side, 0, 0, side, side)
+            val light = pixels.drop(side * 3).take(side * 5).map { Color(it).luminance() }.sorted()
+            return light[light.size * 4 / 5]
         }
 
         private const val BINS = 18

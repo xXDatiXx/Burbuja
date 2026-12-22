@@ -33,13 +33,20 @@ class MusicService : NotificationListenerService() {
     private var controllers = emptyMap<MediaController, MediaController.Callback>()
     private var current: MediaController? = null
     private var pausedSince: Long? = null
+    /** App elegida a mano cuando hay varias. */
+    private var chosen: MediaSession.Token? = null
+    private var justChosen = false
+    private var soundingBefore = emptySet<MediaSession.Token>()
     private var artSource: android.graphics.Bitmap? = null
     private var actionsKey = ""
     private val pauseLimitMs get() = Prefs.pauseMinutes * 60_000L
     private var coverWasOn = false
     private var connected = false
 
-    private val expire = Runnable { if (!eligible()) Player.close("límite de pausa") }
+    private val expire = Runnable {
+        dropPausedChoice()
+        if (!eligible()) Player.close("límite de pausa")
+    }
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty()) }
@@ -71,6 +78,7 @@ class MusicService : NotificationListenerService() {
             addAction(Intent.ACTION_USER_PRESENT)
         }, RECEIVER_NOT_EXPORTED)
         displays.registerDisplayListener(displayListener, handler)
+        Player.switchApp = ::switchApp
         coverWasOn = coverDisplay()?.state == Display.STATE_ON
         Player.coverOn = coverWasOn
     }
@@ -89,6 +97,7 @@ class MusicService : NotificationListenerService() {
         if (!connected) return
         connected = false
         log("servicio desconectado")
+        Player.switchApp = { null }
         unregisterReceiver(screenReceiver)
         displays.unregisterDisplayListener(displayListener)
         sessions.removeOnActiveSessionsChangedListener(sessionsListener)
@@ -116,9 +125,15 @@ class MusicService : NotificationListenerService() {
     private fun refresh() {
         if (Player.preview != null) return
         val list = controllers.keys.filter { it.packageName !in Prefs.ignoredApps && it.packageName != TELECOM }
-        val next = list.firstOrNull { it.isPlaying() }
-            ?: list.firstOrNull { it.sessionToken == current?.sessionToken }
-            ?: list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED }
+        val sounding = list.filter { it.isPlaying() }.map { it.sessionToken }.toSet()
+        if (chosen?.let { keepsChoice(it, soundingBefore, sounding) } == false) chosen = null
+        soundingBefore = sounding
+        val byToken = list.associateBy { it.sessionToken }
+        val next = pickPlayer(
+            byToken.keys.toList(), chosen, current?.sessionToken,
+            playing = { it in sounding }, paused = { byToken[it]?.isPaused() == true },
+        )?.let(byToken::get)
+        Player.canSwitch = switchable().size > 1
         val playing = next?.isPlaying() == true
         val sameSession = next != null && next.sessionToken == current?.sessionToken
 
@@ -128,12 +143,13 @@ class MusicService : NotificationListenerService() {
         } else {
             if (!sameSession || pausedSince == null) {
                 // Si la pausa la vimos ocurrir, cuenta desde ahora; si no, desde lo que diga la app.
-                pausedSince = if (sameSession && Player.playing) SystemClock.elapsedRealtime()
+                pausedSince = if (justChosen || (sameSession && Player.playing)) SystemClock.elapsedRealtime()
                 else next.playbackState?.lastPositionUpdateTime ?: 0L
             }
             val left = pausedSince!! + pauseLimitMs - SystemClock.elapsedRealtime()
             handler.postDelayed(expire, left.coerceAtLeast(0) + 50)
         }
+        justChosen = false
         if (Player.playing != playing || !sameSession) {
             log("música: app=${next?.packageName} sonando=$playing")
         }
@@ -157,7 +173,34 @@ class MusicService : NotificationListenerService() {
             if (bitmap === shownArt?.first) shownArt?.second else bitmap?.asImageBitmap().also { shownArt = bitmap to it },
         )
         refreshActions(next)
+        Player.speech = Prefs.speechControls && looksLikeSpeech(
+            Player.durationMs, Player.canSeek(), next?.playbackState?.customActions.orEmpty().map { "${it.action} ${it.name}" },
+        )
         if (next == null) Player.close("ya no hay música")
+    }
+
+    // --- Varias apps de música a la vez ---
+
+    private fun switchable() = controllers.keys.filter {
+        it.packageName !in Prefs.ignoredApps && it.packageName != TELECOM && (it.isPlaying() || it.isPaused()) &&
+            !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrEmpty()
+    }
+
+    private fun switchApp(): String? {
+        val options = switchable()
+        val token = nextPlayer(options.map { it.sessionToken }, current?.sessionToken) ?: return null
+        val app = options.first { it.sessionToken == token }.packageName
+        chosen = token
+        justChosen = true
+        refresh()
+        return runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString() }.getOrDefault("Otra app")
+    }
+
+    /** Si la app elegida se quedó en pausa, vuelve a mandar la que suena. */
+    private fun dropPausedChoice() {
+        if (chosen == null || current?.isPlaying() == true) return
+        chosen = null
+        refresh()
     }
 
     private var shownArt: Pair<android.graphics.Bitmap?, androidx.compose.ui.graphics.ImageBitmap?>? = null
@@ -177,6 +220,7 @@ class MusicService : NotificationListenerService() {
             } ?: return null
             return AppAction(action, action.name.toString(), icon.asImageBitmap())
         }
+        Player.speedAction = find(SPEED_ACTION)
         Player.leftAction = load(order)
         Player.rightAction = load(like)
         log("acciones de la app: ofrecidas=${offered.size} aleatorio=${Player.leftAction != null} gusta=${Player.rightAction != null}")
@@ -187,6 +231,8 @@ class MusicService : NotificationListenerService() {
         PlaybackState.STATE_SKIPPING_TO_NEXT, PlaybackState.STATE_SKIPPING_TO_PREVIOUS -> true
         else -> false
     }
+
+    private fun MediaController.isPaused() = playbackState?.state == PlaybackState.STATE_PAUSED
 
     private fun eligible(): Boolean {
         if (current == null) return false
@@ -215,6 +261,7 @@ class MusicService : NotificationListenerService() {
     }
 
     private fun show() {
+        dropPausedChoice()
         refresh()
         if (!eligible()) {
             Player.close("sin música reciente")

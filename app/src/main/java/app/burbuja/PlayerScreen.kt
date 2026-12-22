@@ -1,10 +1,12 @@
 package app.burbuja
 
 import android.animation.ValueAnimator
+import android.os.Build
 import android.os.PowerManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +37,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,17 +50,42 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 private const val CARD_HEIGHT = 182
+private const val COVER_CARD_HEIGHT = 108
 
 /** Mensaje breve que se muestra en la cápsula del candado. */
 class Notice(val text: String)
 
+/** Lo que la pantalla pide a la actividad. */
+class PlayerActions(
+    val leave: () -> Unit,
+    val openApp: () -> Unit,
+    val openOutput: (onFailed: () -> Unit) -> Unit,
+    val whenUnlocked: (() -> Unit) -> Unit,
+)
+
+private val canChooseOutput = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
 @Composable
-fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) {
+fun PlayerScreen(actions: PlayerActions, night: Boolean = isSystemInDarkTheme(), style: Style = Prefs.style) {
     val moving = rememberMotionAllowed()
     val palette = Player.colors.tuned(Prefs.colorStrength, night)
     val wave = remember { Wave(palette) }
     LaunchedEffect(palette) { wave.paint(palette, Player.direction(), moving) }
-    val backdrop = rememberBackdrop(rememberSkyTime(moving, if (night) 0.3f else 1f, if (night) 60L else 26L), wave)
+    val full = style == Style.COVER
+    val cover = remember(full, night) { if (full) CoverFade(night) else null }
+    LaunchedEffect(cover, Player.song.art) {
+        // Entre canciones la portada puede tardar un momento: se conserva la anterior.
+        if (Player.song.art == null) delay(1500)
+        cover?.show(Player.song.art, moving)
+    }
+    // Sobre portadas claras el vidrio se oscurece, para que el texto se lea siempre.
+    val art = Player.song.art
+    val panelLight = remember(art, full) { if (full && art != null) SkyColors.panelLight(art.asAndroidBitmap()) else 0f }
+    val panelTint by animateFloatAsState(if (full) lerp(0.36f, 0.66f, (panelLight * 1.4f).coerceAtMost(1f)) else 0.42f, tween(700), label = "vidrio")
+    val time = rememberSkyTime(moving, if (night) 0.3f else 1f, if (night) 60L else 26L)
+    // Con la portada de fondo solo se mueve la barra: los vidrios no se vuelven a dibujar.
+    val still = remember { mutableFloatStateOf(40f) }
+    val backdrop = rememberBackdrop(if (full) still else time, wave, cover)
     val colors = animatedColors(palette)
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Player.coverOn) {
@@ -71,7 +100,10 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
     LaunchedEffect(Player.coverOn) { queue = null }
     LaunchedEffect(Player.song) { if (queue != null) queue = Player.upcoming().ifEmpty { null } }
 
-    CompositionLocalProvider(LocalPaper provides if (night) Color(0xFFEADFD0) else Color.White) {
+    CompositionLocalProvider(
+        LocalPaper provides if (night) Color(0xFFEADFD0) else Color.White,
+        LocalClearTint provides if (full) 0.58f else 0.34f,
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -80,7 +112,7 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
                     var total = 0f
                     detectVerticalDragGestures(
                         onDragStart = { total = 0f },
-                        onDragEnd = { if (total < -80.dp.toPx()) onSwipeUp() },
+                        onDragEnd = { if (total < -80.dp.toPx()) actions.leave() },
                     ) { _, amount -> total += amount }
                 },
         ) {
@@ -89,26 +121,40 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
                     .fillMaxSize()
                     .padding(bottom = LocalCameraSpace.current)
                     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = if (full) Arrangement.Top else Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val toggleQueue = {
-                    val songs = Player.upcoming()
+                    val open = {
+                        val songs = Player.upcoming()
+                        if (songs.isEmpty()) notice = Notice("Cola vacía") else queue = songs
+                    }
                     when {
                         queue != null -> queue = null
-                        locked && !Prefs.queueWhileLocked -> notice = Notice("Desbloquea para ver la cola")
-                        songs.isEmpty() -> notice = Notice("No hay más canciones en la cola")
-                        else -> queue = songs
+                        locked && !Prefs.queueWhileLocked -> actions.whenUnlocked(open)
+                        else -> open()
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(32.dp)) {
                     Box(Modifier.align(Alignment.Center)) {
                         LockStatus(backdrop, colors, notice) { locked = it; if (it && !Prefs.queueWhileLocked) queue = null }
                     }
+                    Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canChooseOutput) TopButton(
+                            "Elegir dónde suena", false, backdrop, colors,
+                            { actions.openOutput { notice = Notice("No disponible") } },
+                        ) { outputIcon(it) }
+                        if (Player.canSwitch) TopButton(
+                            "Cambiar de app de música", false, backdrop, colors,
+                            { Player.switchApp()?.let { queue = null; notice = Notice(it) } },
+                        ) { switchIcon(it) }
+                    }
                     if (Player.hasQueue) Box(Modifier.align(Alignment.CenterEnd)) {
-                        QueueButton(queue != null, backdrop, colors, toggleQueue)
+                        val open = queue != null
+                        TopButton(if (open) "Cerrar la cola" else "Ver la cola", open, backdrop, colors, toggleQueue) { queueIcon(it) }
                     }
                 }
+                if (full) CoverArea(actions.openApp, Modifier.weight(1f).fillMaxWidth())
                 Box(
                     Modifier
                         .graphicsLayer {
@@ -116,18 +162,30 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
                             scaleX = lerp(0.98f, 1f, enter.value)
                             scaleY = lerp(0.98f, 1f, enter.value)
                         }
-                        .fillMaxWidth()
-                        .glass(backdrop, 28.dp, { colors().deep.copy(alpha = 0.42f) }, colors, blur = 12.dp, gloss = if (night) 0.03f else 0.08f)
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                        .fillMaxWidth(),
                 ) {
+                    // En el estilo Portada el vidrio solo aparece detrás de la cola.
+                    androidx.compose.animation.AnimatedVisibility(!full || queue != null, Modifier.matchParentSize(), enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
+                        Box(
+                            Modifier.fillMaxSize().glass(
+                                backdrop, 28.dp, { colors().deep.copy(alpha = panelTint) }, colors, blur = 12.dp, gloss = if (night) 0.03f else 0.08f,
+                            ),
+                        )
+                    }
+                    val side by animateDpAsState(if (full && queue == null) 6.dp else 16.dp, spring(0.9f, 300f), label = "margen")
+                    val height by animateDpAsState(
+                        if (full && queue == null) COVER_CARD_HEIGHT.dp else CARD_HEIGHT.dp, spring(0.9f, 300f), label = "alto",
+                    )
                     AnimatedContent(
-                        queue != null, Modifier.height(CARD_HEIGHT.dp),
+                        queue != null,
+                        Modifier.padding(start = side, end = side, top = if (full) 4.dp else 16.dp, bottom = if (full) 4.dp else 12.dp).height(height),
                         transitionSpec = { fadeIn(tween(260, 90)) togetherWith fadeOut(tween(120)) }, label = "cola",
                     ) { showQueue ->
                         if (showQueue) QueueList(queue.orEmpty()) { queue = null }
-                        else SongCard(moving, toggleQueue)
+                        else SongCard(moving, style, time, toggleQueue, actions.openApp)
                     }
                 }
+                if (full) Spacer(Modifier.height(4.dp))
                 Controls(backdrop, colors, night)
             }
         }
@@ -141,7 +199,7 @@ private fun Controls(backdrop: Backdrop, colors: () -> SkyColors, night: Boolean
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         val clear = { colors().deep.copy(alpha = 0.46f) }
-        AppActionButton(Player.leftAction, colors)
+        if (Player.speech) JumpButton(-15, colors) else AppActionButton(Player.leftAction, colors)
         GlassButton("Anterior", 58.dp, backdrop, colors, clear, { Player.skip(-1) }) { skipIcon(forward = false, it) }
         val playing by animateFloatAsState(if (Player.playing) 1f else 0f, spring(0.7f, 420f), label = "icono")
         val light = {
@@ -152,7 +210,7 @@ private fun Controls(backdrop: Backdrop, colors: () -> SkyColors, night: Boolean
             playPauseIcon(playing.coerceIn(0f, 1f), Ink)
         }
         GlassButton("Siguiente", 58.dp, backdrop, colors, clear, { Player.skip(1) }) { skipIcon(forward = true, it) }
-        AppActionButton(Player.rightAction, colors)
+        if (Player.speech) JumpButton(30, colors) else AppActionButton(Player.rightAction, colors)
     }
 }
 

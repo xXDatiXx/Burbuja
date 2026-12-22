@@ -9,8 +9,8 @@ android {
         applicationId = "app.burbuja"
         minSdk = 33
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.9.2"
+        versionCode = 15
+        versionName = "1.2"
     }
     buildTypes {
         release {
@@ -32,4 +32,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.activity:activity-compose:1.13.1")
+    testImplementation("junit:junit:4.13.2")
 }

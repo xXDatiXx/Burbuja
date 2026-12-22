@@ -33,6 +33,13 @@ object Player {
     var rightAction by mutableStateOf<AppAction?>(null)
     /** Si la app de música comparte su cola. */
     var hasQueue by mutableStateOf(false)
+    /** Pódcast o audio largo: se ofrecen saltos y velocidad. */
+    var speech by mutableStateOf(false)
+    var speedAction by mutableStateOf<PlaybackState.CustomAction?>(null)
+    /** Si hay más de una app de música abierta. */
+    var canSwitch by mutableStateOf(false)
+    /** Pasa a la siguiente app y devuelve su nombre. Lo pone MusicService. */
+    var switchApp: () -> String? = { null }
     var controller: MediaController? = null
     var activity: PlayerActivity? = null
 
@@ -65,6 +72,7 @@ object Player {
     }
 
     fun run(action: AppAction) {
+        if (preview != null) return
         action.source?.let { controller?.transportControls?.sendCustomAction(it, it.extras) }
     }
 
@@ -86,10 +94,27 @@ object Player {
 
     fun seekTo(ms: Long) {
         val state = playback ?: return
-        controller?.transportControls?.seekTo(ms)
+        if (preview == null) controller?.transportControls?.seekTo(ms)
         // Se refleja al instante; la app de música lo confirma o corrige enseguida.
         playback = PlaybackState.Builder(state)
             .setState(state.state, ms, state.playbackSpeed, SystemClock.elapsedRealtime()).build()
+    }
+
+    fun jump(seconds: Int) = seekTo((positionMs() + seconds * 1000L).coerceIn(0, durationMs.coerceAtLeast(0)))
+
+    fun speed() = playback?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+    fun canSetSpeed() = supports(PlaybackState.ACTION_SET_PLAYBACK_SPEED) || speedAction != null
+
+    fun changeSpeed() {
+        val next = nextSpeed(speed())
+        if (preview != null) {
+            val state = playback ?: return
+            playback = PlaybackState.Builder(state).setState(state.state, positionMs(), next, SystemClock.elapsedRealtime()).build()
+            return
+        }
+        val controls = controller?.transportControls ?: return
+        if (supports(PlaybackState.ACTION_SET_PLAYBACK_SPEED)) controls.setPlaybackSpeed(next)
+        else speedAction?.let { controls.sendCustomAction(it, it.extras) }
     }
 
     // --- Cola y volumen: se leen solo cuando se piden ---
@@ -104,7 +129,7 @@ object Player {
     }
 
     fun canJump() = supports(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)
-    fun jumpTo(id: Long) { controller?.transportControls?.skipToQueueItem(id) }
+    fun jumpTo(id: Long) { if (preview == null) controller?.transportControls?.skipToQueueItem(id) }
 
     fun volume(): Float {
         preview?.let { return it.volume }

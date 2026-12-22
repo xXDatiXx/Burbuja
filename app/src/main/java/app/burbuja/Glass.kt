@@ -15,7 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -24,11 +27,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.floor
@@ -207,7 +212,26 @@ half4 main(float2 xy) {
 """
 
 /** El fondo se dibuja una vez por cuadro en una textura que comparten todos los vidrios. */
-class Backdrop(val layer: GraphicsLayer, val time: State<Float>, val wave: Wave)
+class Backdrop(val layer: GraphicsLayer, val time: State<Float>, val wave: Wave, val cover: CoverFade?) {
+    /** La portada tiene detalle y se dibuja a tamaño real. */
+    val scale = if (cover == null) SKY_SCALE else 1f
+}
+
+/** Portada a pantalla completa: pasa de una a otra con un fundido. Sin portada se ve el cielo. */
+class CoverFade(val night: Boolean) {
+    var from: ImageBitmap? = null
+    var to: ImageBitmap? = null
+    val progress = Animatable(1f)
+
+    suspend fun show(next: ImageBitmap?, animate: Boolean) {
+        if (next === to) return
+        from = to
+        to = next
+        progress.snapTo(if (animate) 0f else 1f)
+        progress.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+        from = null
+    }
+}
 
 /** Paso de una paleta a otra. */
 class Wave(first: SkyColors) {
@@ -229,11 +253,11 @@ class Wave(first: SkyColors) {
 const val WAVE_MS = 1300
 
 @Composable
-fun rememberBackdrop(time: State<Float>, wave: Wave): Backdrop {
+fun rememberBackdrop(time: State<Float>, wave: Wave, cover: CoverFade?): Backdrop {
     val layer = rememberGraphicsLayer()
-    return remember(layer, time, wave) {
+    return remember(layer, time, wave, cover) {
         layer.compositingStrategy = CompositingStrategy.Offscreen
-        Backdrop(layer, time, wave)
+        Backdrop(layer, time, wave, cover)
     }
 }
 
@@ -246,19 +270,50 @@ fun Modifier.sky(backdrop: Backdrop): Modifier {
     return drawBehind {
         val wave = backdrop.wave
         shader.setFloatUniform("wave", wave.progress.value, wave.direction.toFloat())
-        shader.setFloatUniform("res", size.width * SKY_SCALE, size.height * SKY_SCALE)
+        val scale = backdrop.scale
+        shader.setFloatUniform("res", size.width * scale, size.height * scale)
         shader.setFloatUniform("t", backdrop.time.value)
         shader.setParticles(size.width / size.height, backdrop.time.value, Prefs.bubbles, bubbles, sparks)
         shader.setPalette("A", wave.from)
         shader.setPalette("B", wave.to)
-        val small = IntSize((size.width * SKY_SCALE).toInt(), (size.height * SKY_SCALE).toInt())
-        backdrop.layer.record(size = small) { drawRect(brush) }
+        val small = IntSize((size.width * scale).toInt(), (size.height * scale).toInt())
+        backdrop.layer.record(size = small) {
+            val cover = backdrop.cover
+            if (cover == null) return@record drawRect(brush)
+            val progress = cover.progress.value
+            drawRect(wave.to.deep)
+            if (cover.to == null || progress < 1f) cover.from?.let { drawCover(it, 1f) } ?: drawRect(brush)
+            cover.to?.let { drawCover(it, progress) } ?: drawRect(brush, alpha = progress)
+            drawShade(lerp(wave.from.deep, wave.to.deep, wave.progress.value), cover.night)
+        }
         drawSky(backdrop)
     }
 }
 
+/** A todo lo ancho y desde arriba: la portada se ve completa y por abajo se funde con su color. */
+private fun DrawScope.drawCover(art: ImageBitmap, alpha: Float) {
+    val fit = minOf(art.width / size.width, art.height / size.width) // si no es cuadrada, se recorta lo que sobre
+    val side = (size.width * fit).toInt()
+    drawImage(
+        art, IntOffset((art.width - side) / 2, (art.height - side) / 2), IntSize(side, side),
+        dstSize = IntSize(size.width.toInt(), size.width.toInt()), alpha = alpha, filterQuality = FilterQuality.High,
+    )
+}
+
+/** Funde la portada con su color bajo el título y los botones, para que se lean incluso sobre blanco. */
+private fun DrawScope.drawShade(color: Color, night: Boolean) {
+    if (night) drawRect(Color.Black, alpha = 0.40f)
+    drawRect(
+        Brush.verticalGradient(
+            0f to color.copy(alpha = 0.30f), 0.16f to color.copy(alpha = 0.04f), 0.26f to color.copy(alpha = 0f),
+            0.38f to color.copy(alpha = 0.34f), 0.48f to color.copy(alpha = 0.74f), 0.62f to color.copy(alpha = 0.90f),
+            0.90f to color, endY = size.width * CLEAR_HEIGHT,
+        ),
+    )
+}
+
 private fun DrawScope.drawSky(backdrop: Backdrop) =
-    scale(1f / SKY_SCALE, Offset.Zero) { drawLayer(backdrop.layer) }
+    scale(1f / backdrop.scale, Offset.Zero) { drawLayer(backdrop.layer) }
 
 @Composable
 fun Modifier.glass(
@@ -277,6 +332,7 @@ fun Modifier.glass(
         // Leer el tiempo y los colores hace que el vidrio se actualice junto con el fondo.
         backdrop.time.value
         backdrop.wave.progress.value
+        backdrop.cover?.progress?.value
         colors()
         val color = tint()
         if (applied[0] != size || applied[1] != color) {

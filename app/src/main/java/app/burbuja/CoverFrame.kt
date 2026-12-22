@@ -34,4 +34,5 @@ fun CoverFrame(content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fi
 }
 
 private const val CANVAS_DP = 399f
-private const val CLEAR_HEIGHT = 839f / 948f
+/** Alto libre de cámaras, en proporción al ancho. */
+const val CLEAR_HEIGHT = 839f / 948f

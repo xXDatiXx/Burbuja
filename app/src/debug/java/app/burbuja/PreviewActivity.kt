@@ -19,9 +19,11 @@ class PreviewActivity : ComponentActivity() {
     private val songs = listOf(
         Triple("Tarde naranja", 0xFFE85D04, 0xFFFFB703), Triple("Azul y coral", 0xFF0077B6, 0xFFEF476F),
         Triple("Un título larguísimo para comprobar que nada se desborda", 0xFF2D6A4F, 0xFF95D5B2),
+        Triple("Portada blanca", 0xFFFFFFFF, 0xFFFFFFFF),
     )
     private var index = 0
     private var mine: Player.Preview? = null
+    private var restore = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,8 +39,19 @@ class PreviewActivity : ComponentActivity() {
         Player.coverOn = true
         Player.hasQueue = true
         show()
+        Player.speech = intent.getBooleanExtra("podcast", false)
+        if (Player.speech) Player.durationMs = 3_480_000
+        Player.canSwitch = intent.getBooleanExtra("varias", false)
+        val realSwitch = Player.switchApp
+        restore = { Player.switchApp = realSwitch }
+        Player.switchApp = { skip(1); "Otra app" }
+        val actions = PlayerActions(
+            leave = ::finish, openApp = { log("prueba: abrir app") }, openOutput = { log("prueba: salida"); it() },
+            whenUnlocked = { mine?.unlocked = true; it() },
+        )
+        val style = Style.entries[intent.getIntExtra("estilo", 0)]
         val night = intent.getBooleanExtra("night", false)
-        setContent { CoverFrame { PlayerScreen(onSwipeUp = ::finish, night = night) } }
+        setContent { CoverFrame { PlayerScreen(actions, night, style) } }
         window.decorView.postDelayed(::finish, 60_000)
     }
 
@@ -53,12 +66,13 @@ class PreviewActivity : ComponentActivity() {
         val art = cover(a.toInt(), b.toInt())
         Player.colors = SkyColors.from(art)
         Player.song = Song(title, "Artista de prueba", art.asImageBitmap())
-        Player.playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO)
+        Player.playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SET_PLAYBACK_SPEED)
             .setState(PlaybackState.STATE_PLAYING, 96_000, 1f, SystemClock.elapsedRealtime()).build()
     }
 
     override fun onDestroy() {
         if (Player.preview === mine) Player.preview = null
+        restore()
         super.onDestroy()
     }
 
