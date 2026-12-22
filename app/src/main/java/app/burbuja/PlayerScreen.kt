@@ -4,24 +4,36 @@ import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.os.PowerManager
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,18 +70,24 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,13 +99,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
-private val Istok = FontFamily(Font(R.font.istok_regular), Font(R.font.istok_bold, FontWeight.Bold))
+@OptIn(ExperimentalTextApi::class)
+private fun hanken(weight: Int) =
+    Font(R.font.hanken, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+private val Hanken = FontFamily(hanken(400), hanken(500), hanken(600))
 private val Body = TextStyle(
-    color = Color.White, fontFamily = Istok, fontSize = 16.sp, lineHeight = 21.sp,
-    shadow = Shadow(Color(0x73001A33), Offset(0f, 2f), 6f),
+    color = Color.White, fontFamily = Hanken, fontSize = 16.sp, lineHeight = 21.sp,
+    shadow = Shadow(Color(0x4D000A1A), Offset(0f, 1f), 5f),
 )
-private val Unlocked = Color(0xFFB4F05A)
-private val UnlockedInk = Color(0xFF12340A)
+private val Ink = Color(0xFF0B2036)
 
 @Composable
 fun PlayerScreen(onSwipeUp: () -> Unit) {
@@ -96,7 +118,7 @@ fun PlayerScreen(onSwipeUp: () -> Unit) {
     LaunchedEffect(Player.coverOn) {
         if (!Player.coverOn || !moving) return@LaunchedEffect enter.snapTo(1f)
         enter.snapTo(0f)
-        enter.animateTo(1f, spring(0.62f, 170f))
+        enter.animateTo(1f, spring(0.85f, 130f))
     }
 
     Box(
@@ -123,39 +145,38 @@ fun PlayerScreen(onSwipeUp: () -> Unit) {
             Column(
                 Modifier
                     .graphicsLayer {
-                        translationY = (1f - enter.value) * 22.dp.toPx()
-                        scaleX = lerp(0.96f, 1f, enter.value)
-                        scaleY = lerp(0.96f, 1f, enter.value)
+                        translationY = (1f - enter.value) * 14.dp.toPx()
+                        scaleX = lerp(0.98f, 1f, enter.value)
+                        scaleY = lerp(0.98f, 1f, enter.value)
                     }
                     .fillMaxWidth()
-                    .glass(backdrop, 30.dp, { colors().deep.copy(alpha = 0.70f) }, colors, blur = 7.dp, gloss = 0.10f)
-                    .padding(14.dp),
+                    .glass(backdrop, 28.dp, { colors().deep.copy(alpha = 0.42f) }, colors, blur = 12.dp, gloss = 0.08f)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Artwork()
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             Player.title.ifEmpty { "Sin título" }, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            style = Body.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold),
+                            style = Body.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight(600), letterSpacing = (-0.2).sp),
                         )
-                        Text(Player.artist, style = Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(Player.artist, style = Body.copy(color = Color(0xE0FFFFFF)), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
                 Progress(colors)
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val clear = { colors().deep.copy(alpha = 0.72f) }
-                GelButton("Anterior", 62.dp, backdrop, colors, clear, Player::previous) { skipIcon(forward = false) }
+                val clear = { colors().deep.copy(alpha = 0.46f) }
+                GlassButton("Anterior", 58.dp, backdrop, colors, clear, Player::previous) { skipIcon(forward = false) }
                 val playing by animateFloatAsState(if (Player.playing) 1f else 0f, spring(0.7f, 420f), label = "icono")
-                GelButton(
-                    if (Player.playing) "Pausar" else "Reproducir", 82.dp, backdrop, colors,
-                    { colors().accent.copy(alpha = 0.92f) }, Player::togglePlay,
-                ) { playPauseIcon(playing.coerceIn(0f, 1f)) }
-                GelButton("Siguiente", 62.dp, backdrop, colors, clear, Player::next) { skipIcon(forward = true) }
+                GlassButton(
+                    if (Player.playing) "Pausar" else "Reproducir", 76.dp, backdrop, colors,
+                    { lerp(Color.White, colors().glow, 0.22f).copy(alpha = 0.86f) }, Player::togglePlay,
+                ) { playPauseIcon(playing.coerceIn(0f, 1f), Ink) }
+                GlassButton("Siguiente", 58.dp, backdrop, colors, clear, Player::next) { skipIcon(forward = true) }
             }
         }
     }
@@ -201,10 +222,9 @@ private fun animatedColors(target: SkyColors): () -> SkyColors {
     val horizon = fade(target.horizon)
     val leaf = fade(target.leaf)
     val glow = fade(target.glow)
-    val accent = fade(target.accent)
     val deep = fade(target.deep)
     return remember {
-        { SkyColors(top.value, horizon.value, leaf.value, glow.value, accent.value, deep.value) }
+        { SkyColors(top.value, horizon.value, leaf.value, glow.value, deep.value) }
     }
 }
 
@@ -216,15 +236,15 @@ private fun LockStatus(backdrop: Backdrop, colors: () -> SkyColors) {
     val keyguard = LocalContext.current.getSystemService(KeyguardManager::class.java)
     val view = LocalView.current
     val owner = LocalLifecycleOwner.current
-    var locked by remember { mutableStateOf(keyguard.isDeviceLocked) }
+    var locked by remember { mutableStateOf(keyguard.isDeviceLocked && !Player.previewUnlocked) }
     // Se consulta solo con el reproductor visible, y se detiene al desbloquear.
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            locked = keyguard.isDeviceLocked
+            locked = keyguard.isDeviceLocked && !Player.previewUnlocked
             log("candado: bloqueado=$locked")
             while (locked) {
                 delay(250)
-                locked = keyguard.isDeviceLocked
+                locked = keyguard.isDeviceLocked && !Player.previewUnlocked
                 if (!locked) {
                     log("candado: se desbloqueó")
                     view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -232,55 +252,78 @@ private fun LockStatus(backdrop: Backdrop, colors: () -> SkyColors) {
             }
         }
     }
-    val open by animateFloatAsState(
-        if (locked) 0f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "candado",
-    )
+    // Al desbloquear: el candado se abre, sale un halo y la palabra aparece un momento.
+    var announce by remember { mutableStateOf(false) }
+    val halo = remember { Animatable(1f) }
+    LaunchedEffect(locked) {
+        if (locked) {
+            announce = false
+            return@LaunchedEffect
+        }
+        launch {
+            halo.snapTo(0f)
+            halo.animateTo(1f, tween(1100, easing = LinearOutSlowInEasing))
+        }
+        delay(180)
+        announce = true
+        delay(2600)
+        announce = false
+    }
+    val open by animateFloatAsState(if (locked) 0f else 1f, spring(0.7f, 260f), label = "candado")
+    val lit by animateFloatAsState(if (locked) 0f else 1f, tween(420), label = "luz")
+    val ink = lerp(Color.White, Ink, lit)
     Row(
         Modifier
-            .graphicsLayer {
-                val stretch = 1f + 0.10f * open * (1f - open) * 4f
-                scaleX = stretch
-                scaleY = 2f - stretch
+            .drawBehind {
+                if (halo.value >= 1f) return@drawBehind
+                val grow = 26.dp.toPx() * halo.value
+                drawRoundRect(
+                    colors().glow.copy(alpha = 0.55f * (1f - halo.value)),
+                    Offset(-grow, -grow), Size(size.width + 2 * grow, size.height + 2 * grow),
+                    CornerRadius(size.height / 2 + grow), style = Stroke(lerp(2.5f, 0.5f, halo.value).dp.toPx()),
+                )
             }
             .glass(
                 backdrop, 16.dp,
-                { if (locked) colors().deep.copy(alpha = 0.60f) else Unlocked.copy(alpha = 0.88f) }, colors, gloss = 0.14f,
+                {
+                    val c = colors()
+                    lerp(c.deep.copy(alpha = 0.34f), lerp(Color.White, c.glow, 0.22f).copy(alpha = 0.86f), lit)
+                },
+                colors, gloss = 0.08f,
             )
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = if (locked) "Bloqueado" else "Desbloqueado"
+            }
+            .height(32.dp)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val ink = if (locked) Color.White else UnlockedInk
-        Canvas(Modifier.size(13.dp, 16.dp)) { padlock(open, ink) }
-        Text(
-            if (locked) "Bloqueado" else "Desbloqueado · desliza hacia arriba",
-            style = Body.copy(
-                color = ink, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
-                shadow = if (locked) Body.shadow else null,
-            ),
-        )
+        Canvas(Modifier.size(12.dp, 15.dp)) { padlock(open, ink) }
+        AnimatedVisibility(
+            announce,
+            enter = expandHorizontally(spring(0.9f, 220f)) + fadeIn(tween(320, 120)),
+            exit = shrinkHorizontally(spring(1f, 200f)) + fadeOut(tween(200)),
+        ) {
+            Text(
+                "Desbloqueado", Modifier.padding(start = 8.dp, end = 4.dp).clearAndSetSemantics {}, maxLines = 1, softWrap = false,
+                style = Body.copy(color = Ink, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight(500), shadow = null),
+            )
+        }
     }
 }
 
 @Composable
 private fun Artwork() {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(14.dp)
     val art = Player.art
     Box(
-        Modifier.size(132.dp).clip(shape).background(Color(0x40FFFFFF)).drawWithContent {
+        Modifier.size(128.dp).shadow(10.dp, shape).clip(shape).background(Color(0xFF1B3A55)).drawWithContent {
             drawContent()
-            // Reflejo curvo de plástico brillante y filo de luz
-            val gloss = Path().apply {
-                lineTo(size.width, 0f)
-                lineTo(size.width, size.height * 0.26f)
-                quadraticTo(size.width * 0.45f, size.height * 0.36f, 0f, size.height * 0.58f)
-                close()
-            }
-            drawPath(gloss, Brush.verticalGradient(listOf(Color(0x61FFFFFF), Color(0x0FFFFFFF)), endY = size.height * 0.58f))
+            // Filo de luz muy fino, como el canto de un cristal
             drawRoundRect(
-                Brush.linearGradient(listOf(Color(0xE6FFFFFF), Color(0x33FFFFFF), Color(0x80FFFFFF))),
-                cornerRadius = CornerRadius(20.dp.toPx()), style = Stroke(2.5.dp.toPx()),
+                Brush.linearGradient(listOf(Color(0x99FFFFFF), Color(0x1AFFFFFF), Color(0x40FFFFFF))),
+                cornerRadius = CornerRadius(14.dp.toPx()), style = Stroke(1.5.dp.toPx()),
             )
         },
         contentAlignment = Alignment.Center,
@@ -306,34 +349,69 @@ private fun Progress(colors: () -> SkyColors) {
             }
         }
     }
+    val view = LocalView.current
+    val canSeek = Player.canSeek()
+    // Mientras se arrastra manda el dedo; al soltar se mueve la canción.
+    var dragged by remember(duration) { mutableStateOf<Float?>(null) }
+    val shown = dragged?.let { (it * duration).toLong() } ?: position
+    val target = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val fraction by animateFloatAsState(
-        if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f, spring(0.8f, 120f), label = "progreso",
+        target, if (dragged != null) snap() else spring(0.8f, 120f), label = "progreso",
     )
-    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
-        val h = 10.dp.toPx()
+    val grip by animateFloatAsState(if (dragged != null) 1f else 0f, spring(0.45f, 500f), label = "burbuja")
+
+    fun seek(to: Float) {
+        position = (to * duration).toLong()
+        Player.seekTo(position)
+        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        log("mover canción")
+    }
+    val touch = if (!canSeek) Modifier else Modifier
+        .systemGestureExclusion()
+        .pointerInput(duration) {
+            val r = 7.dp.toPx()
+            fun at(x: Float) = ((x - r) / (size.width - 2 * r)).coerceIn(0f, 1f)
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                if (start != null) {
+                    dragged = at(start.position.x)
+                    val finished = horizontalDrag(start.id) {
+                        dragged = at(it.position.x)
+                        it.consume()
+                    }
+                    if (finished) dragged?.let(::seek)
+                    dragged = null
+                } else {
+                    // Sin arrastre: es un toque, salvo que el gesto ya fuera deslizar para salir.
+                    val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                    if (up != null && !up.pressed && !up.isConsumed) seek(at(up.position.x))
+                }
+            }
+        }
+        .semantics {
+            contentDescription = "Posición de la canción"
+            progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f)
+            setProgress { seek(it.coerceIn(0f, 1f)); true }
+        }
+    Canvas(Modifier.padding(top = 2.dp).fillMaxWidth().height(34.dp).then(touch)) {
+        val h = lerp(4f, 6f, grip).dp.toPx()
         val y = (size.height - h) / 2
         val round = CornerRadius(h / 2)
-        drawRoundRect(Color(0x59000A1E), Offset(0f, y), Size(size.width, h), round)
-        drawRoundRect(Color(0x59FFFFFF), Offset(0f, y), Size(size.width, h), round, style = Stroke(1.dp.toPx()))
+        drawRoundRect(Color(0x47FFFFFF), Offset(0f, y), Size(size.width, h), round)
         if (duration > 0) {
-            val r = size.height / 2
-            val x = lerp(r, size.width - r, fraction)
-            val fill = colors().glow
-            drawRoundRect(
-                Brush.verticalGradient(listOf(Color.White, fill, fill), y, y + h), Offset(0f, y), Size(x, h), round,
-            )
-            // El indicador es una burbuja
+            val edge = 7.dp.toPx()
+            val x = lerp(edge, size.width - edge, fraction)
+            drawRoundRect(Color.White, Offset(0f, y), Size(x, h), round)
+            // El indicador es una burbuja que crece bajo el dedo
             val center = Offset(x, size.height / 2)
-            drawCircle(
-                Brush.radialGradient(listOf(Color.White, fill), center - Offset(r * 0.3f, r * 0.4f), r * 1.5f), r, center,
-            )
-            drawCircle(Color.White, r - 0.75.dp.toPx(), center, style = Stroke(1.5.dp.toPx()))
+            drawCircle(Color(0x33000A1A), lerp(6f, 13f, grip).dp.toPx(), center + Offset(0f, 1.dp.toPx()))
+            drawCircle(Color.White, lerp(5f, 11f, grip).dp.toPx(), center)
         }
     }
-    Spacer(Modifier.height(3.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        val style = Body.copy(fontSize = 14.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum")
-        Text(clock(position), style = style)
+        val style = Body.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight(500), fontFeatureSettings = "tnum")
+        Text(clock(shown), style = style)
         Text(if (duration > 0) clock(duration) else "", style = style)
     }
 }
@@ -345,9 +423,9 @@ private fun clock(ms: Long): String {
     else "${seconds / 60}:$tail"
 }
 
-/** Botón de gel: al tocarlo se aplasta y al soltarlo rebota. */
+/** Botón de vidrio: cede un poco al tocarlo y vuelve con suavidad. */
 @Composable
-private fun GelButton(
+private fun GlassButton(
     label: String,
     size: Dp,
     backdrop: Backdrop,
@@ -360,24 +438,24 @@ private fun GelButton(
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val squash by animateFloatAsState(
-        if (pressed) 1f else 0f, if (pressed) spring(0.6f, 900f) else spring(0.28f, 380f), label = "gel",
+        if (pressed) 1f else 0f, if (pressed) spring(0.8f, 900f) else spring(0.42f, 340f), label = "gel",
     )
     Box(
         Modifier
             .graphicsLayer {
-                scaleX = 1f + 0.10f * squash
-                scaleY = 1f - 0.13f * squash
-                translationY = 3.dp.toPx() * squash
+                scaleX = 1f + 0.06f * squash
+                scaleY = 1f - 0.08f * squash
+                translationY = 1.5.dp.toPx() * squash
             }
             .size(size)
-            .glass(backdrop, size / 2, tint, colors, blur = 3.dp, gloss = 0.28f)
+            .glass(backdrop, size / 2, tint, colors, blur = 5.dp, gloss = 0.10f)
             .semantics { contentDescription = label }
             .clickable(touch, indication = null, role = Role.Button) {
                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 onClick()
             },
         contentAlignment = Alignment.Center,
-    ) { Canvas(Modifier.size(size * 0.36f)) { icon() } }
+    ) { Canvas(Modifier.size(size * 0.33f)) { icon() } }
 }
 
 // --- Iconos propios, con esquinas redondeadas ---
@@ -385,22 +463,22 @@ private fun GelButton(
 private fun DrawScope.solid(color: Color = Color.White, build: Path.() -> Unit) {
     val path = Path().apply(build)
     drawPath(path, color)
-    drawPath(path, color, style = Stroke(size.width * 0.10f, join = StrokeJoin.Round))
+    drawPath(path, color, style = Stroke(size.width * 0.07f, join = StrokeJoin.Round))
 }
 
 /** 0 = triángulo de reproducir, 1 = dos barras de pausa; en medio, se transforma. */
-private fun DrawScope.playPauseIcon(pause: Float) {
+private fun DrawScope.playPauseIcon(pause: Float, color: Color = Color.White) {
     val w = size.width
     val h = size.height
-    fun quad(x0: Float, x1: Float, topLeft: Float, topRight: Float) = solid {
+    fun quad(x0: Float, x1: Float, topLeft: Float, topRight: Float) = solid(color) {
         moveTo(x0 * w, topLeft * h)
         lineTo(x1 * w, topRight * h)
         lineTo(x1 * w, (1 - topRight) * h)
         lineTo(x0 * w, (1 - topLeft) * h)
         close()
     }
-    quad(lerp(0.14f, 0.16f, pause), lerp(0.56f, 0.32f, pause), lerp(0.04f, 0.06f, pause), lerp(0.27f, 0.06f, pause))
-    quad(lerp(0.54f, 0.68f, pause), lerp(0.98f, 0.84f, pause), lerp(0.26f, 0.06f, pause), lerp(0.50f, 0.06f, pause))
+    quad(lerp(0.14f, 0.16f, pause), lerp(0.56f, 0.34f, pause), lerp(0.04f, 0.06f, pause), lerp(0.27f, 0.06f, pause))
+    quad(lerp(0.54f, 0.66f, pause), lerp(0.98f, 0.84f, pause), lerp(0.26f, 0.06f, pause), lerp(0.50f, 0.06f, pause))
 }
 
 private fun DrawScope.skipIcon(forward: Boolean) {

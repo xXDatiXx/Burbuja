@@ -25,6 +25,10 @@ class PreviewActivity : ComponentActivity() {
         val art = a?.let { cover(it.toLong(16).toInt(), b!!.toLong(16).toInt()) }
         val playing = !intent.getBooleanExtra("paused", false)
         Player.previewing = true
+        Player.previewUnlocked = false
+        if (intent.getBooleanExtra("unlocked", false)) {
+            window.decorView.postDelayed({ Player.previewUnlocked = true }, 2500)
+        }
         Player.controller = null
         Player.title = intent.getStringExtra("title") ?: "Canción de prueba"
         Player.artist = intent.getStringExtra("artist") ?: "Artista de prueba"
@@ -32,7 +36,7 @@ class PreviewActivity : ComponentActivity() {
         Player.colors = art?.let(SkyColors::from) ?: SkyColors()
         Player.durationMs = 214_000
         Player.playing = playing
-        Player.playback = PlaybackState.Builder().setState(
+        Player.playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO).setState(
             if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
             96_000, 1f, SystemClock.elapsedRealtime(),
         ).build()
@@ -43,6 +47,7 @@ class PreviewActivity : ComponentActivity() {
 
     override fun onDestroy() {
         Player.previewing = false
+        Player.previewUnlocked = false
         super.onDestroy()
     }
 

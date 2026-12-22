@@ -3,17 +3,15 @@ package app.burbuja
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 
-/** Cielo azul y pradera verde de base, teñidos con los colores de la portada. */
+/** Azul profundo con luz verde en el horizonte, teñidos con los colores de la portada. */
 data class SkyColors(
-    val top: Color = Color(0xFF0A62C4),
-    val horizon: Color = Color(0xFFBDEFFF),
-    val leaf: Color = Color(0xFF5CC21A),
-    val glow: Color = Color(0xFF8DF0FF),
-    val accent: Color = Color(0xFF0A5AA6),
-    val deep: Color = Color(0xFF04284F),
+    val top: Color = Color(0xFF0B2A4A),
+    val horizon: Color = Color(0xFF5E9CC4),
+    val leaf: Color = Color(0xFF4F9E7C),
+    val glow: Color = Color(0xFFA9DCEB),
+    val deep: Color = Color(0xFF06182B),
 ) {
     companion object {
         fun from(art: Bitmap): SkyColors {
@@ -33,13 +31,13 @@ data class SkyColors(
             val second = weights.indices.filter { binDistance(it, main) >= 3 }.maxBy { weights[it] }
             val hue = (main + 0.5f) * 360f / BINS
             val hue2 = if (weights[second] > weights[main] * 0.15f) (second + 0.5f) * 360f / BINS else hue
+            val night = nightHue(hue)
             return SkyColors(
-                top = Color.hsv(toward(208f, hue, 12f), 0.90f, 0.80f),
-                horizon = lerp(Color(0xFFCDF1FF), Color.hsv(hue, 0.55f, 1f), 0.5f),
-                leaf = Color.hsv(toward(98f, hue2, 20f), 0.80f, 0.66f),
-                glow = Color.hsv(hue2, 0.4f, 1f),
-                accent = readable(hue),
-                deep = Color.hsv(toward(210f, hue, 14f), 0.94f, 0.21f),
+                top = Color.hsv(night, 0.74f, 0.31f),
+                horizon = lerp(Color(0xFF5E9CC4), Color.hsv(hue, 0.62f, 0.82f), 0.82f),
+                leaf = secondLight(if (hue2 != hue) hue2 else if (hue < 75f) (hue + 344f) % 360f else hue),
+                glow = Color.hsv(hue2, 0.42f, 0.97f),
+                deep = Color.hsv(night, 0.74f, 0.15f),
             )
         }
 
@@ -47,21 +45,17 @@ data class SkyColors(
 
         private fun binDistance(a: Int, b: Int) = abs(a - b).let { minOf(it, BINS - it) }
 
-        /** Acerca un tono a otro sin pasar de [limit] grados: el cielo sigue azul y la pradera, verde. */
-        private fun toward(from: Float, to: Float, limit: Float): Float {
-            val delta = ((to - from + 540f) % 360f) - 180f
-            return from + delta.coerceIn(-limit, limit)
-        }
+        /** El ojo ve los verdes mucho más brillantes, así que llevan menos luz. */
+        private fun secondLight(hue: Float) =
+            if (hue in 75f..190f) Color.hsv(hue, 0.55f, 0.56f) else Color.hsv(hue, 0.60f, 0.74f)
 
-        /** Oscurece el color hasta que un icono blanco contraste al menos 6:1, antes de sumar el brillo. */
-        private fun readable(hue: Float): Color {
-            var value = 0.92f
-            var color = Color.hsv(hue, 0.88f, value)
-            while (1.05f / (color.luminance() + 0.05f) < 6f) {
-                value -= 0.03f
-                color = Color.hsv(hue, 0.88f, value)
-            }
-            return color
+        /**
+         * Tono de la parte alta: azul noche que se inclina hacia la portada. Los colores cálidos
+         * se acercan por el violeta, como un atardecer; por el verde darían un oliva apagado.
+         */
+        private fun nightHue(hue: Float): Float {
+            val delta = if (hue < 75f) hue + 360f - 210f else hue - 210f
+            return 210f + (delta * 0.45f).coerceIn(-45f, 55f)
         }
     }
 }

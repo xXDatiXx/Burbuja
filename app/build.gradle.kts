@@ -9,8 +9,8 @@ android {
         applicationId = "app.burbuja"
         minSdk = 33
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5-diseno"
+        versionCode = 9
+        versionName = "0.8.1-sobrio"
     }
     buildFeatures { compose = true }
     compileOptions {

@@ -178,6 +178,7 @@ class MusicService : NotificationListenerService() {
     }
 
     private fun show() {
+        refresh()
         if (!eligible()) {
             Player.close("sin música reciente")
             return log("no se abre: sin música reciente")

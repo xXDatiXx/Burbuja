@@ -25,6 +25,7 @@ object Player {
     var controller: MediaController? = null
     /** Solo lo activa la vista de prueba de la versión debug. */
     var previewing = false
+    var previewUnlocked = false
     var activity: PlayerActivity? = null
 
     /** La app de música solo avisa de los cambios; entre avisos la posición se calcula. */
@@ -37,6 +38,18 @@ object Player {
     }
 
     fun togglePlay() { controller?.transportControls?.run { if (playing) pause() else play() } }
+    /** Algunas apps, o la radio en directo, no permiten mover la canción. */
+    fun canSeek(): Boolean =
+        durationMs > 0 && (previewing || ((playback?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L)
+
+    fun seekTo(ms: Long) {
+        val state = playback ?: return
+        controller?.transportControls?.seekTo(ms)
+        // Se refleja al instante; la app de música lo confirma o corrige enseguida.
+        playback = PlaybackState.Builder(state)
+            .setState(state.state, ms, state.playbackSpeed, SystemClock.elapsedRealtime()).build()
+    }
+
     fun next() { controller?.transportControls?.skipToNext() }
     fun previous() { controller?.transportControls?.skipToPrevious() }
 

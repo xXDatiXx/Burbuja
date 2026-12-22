@@ -32,7 +32,7 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** Cielo, nubes, cintas de luz, pradera y burbujas. Todo es procedural y original. */
+/** Cielo profundo, velos de luz, resplandor verde y burbujas. Todo es procedural y original. */
 private const val SKY = """
 uniform float2 res;
 uniform float t;
@@ -40,18 +40,10 @@ layout(color) uniform half4 top;
 layout(color) uniform half4 horizon;
 layout(color) uniform half4 leaf;
 layout(color) uniform half4 glow;
+uniform float4 bubbles[7]; // centro, radio y desenfoque
+uniform float3 sparks[6];  // centro e intensidad
 
-uniform float4 bubbles[14]; // centro, radio y fase
-uniform float3 sparks[6];   // centro e intensidad
-
-float hash2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
-float noise(float2 p) {
-    float2 i = floor(p);
-    float2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash2(i), hash2(i + float2(1, 0)), f.x),
-               mix(hash2(i + float2(0, 1)), hash2(i + float2(1, 1)), f.x), f.y);
-}
+float grain(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
 
 half4 main(float2 xy) {
     float2 p = xy / res.y;
@@ -59,58 +51,50 @@ half4 main(float2 xy) {
     float x = p.x / w;
     float y = p.y;
 
-    // Cielo con horizonte luminoso
-    float3 col = mix(top.rgb, horizon.rgb, smoothstep(0.02, 0.80, y));
-    float2 sun = p - float2(w * 0.84, 0.06);
-    float ds = length(sun);
-    col += float3(1.0, 0.98, 0.9) * (0.55 * exp(-ds * 7.0) + 0.16 * exp(-ds * 2.2));
+    // Cielo profundo que se aclara hacia abajo, con luz lateral
+    float3 col = mix(top.rgb, horizon.rgb, smoothstep(0.10, 1.05, y) * 0.80);
+    col += glow.rgb * 0.26 * exp(-length((p - float2(w * 0.95, 0.02)) * float2(0.8, 1.2)) * 2.6);
 
-    // Nubes suaves
-    float2 q = float2(p.x * 2.6 - t * 0.012, y * 6.0);
-    float cloud = noise(q) * 0.55 + noise(q * 2.1 + 7.0) * 0.28 + noise(q * 4.3 + 3.0) * 0.17;
-    cloud = smoothstep(0.42, 0.74, cloud) * smoothstep(0.90, 0.40, y);
-    col = mix(col, float3(1.0), cloud * 0.72);
+    // Resplandor verde en el horizonte
+    float2 g = (p - float2(w * 0.18, 1.06)) * float2(0.85, 1.5);
+    col = mix(col, leaf.rgb * 1.25, 0.85 * exp(-dot(g, g) * 3.4));
 
-    // Cintas de luz
-    for (int i = 0; i < 3; i++) {
+    // Velos de luz: un filo fino y una caída sedosa por debajo
+    for (int i = 0; i < 4; i++) {
         float k = float(i);
-        float f = y - (0.40 + k * 0.10 + (0.10 - k * 0.02) * sin(x * (3.0 + k) + k * 1.9 + t * (0.10 + k * 0.03)));
-        col += mix(float3(1.0), glow.rgb, 0.45) * (0.30 * exp(-abs(f) * 170.0) + 0.15 * exp(-max(f, 0.0) * 13.0) * step(0.0, f));
+        float curve = 0.50 + k * 0.095
+            + (0.150 - k * 0.022) * sin(x * (2.1 + k * 0.35) + k * 0.85 + t * (0.050 + k * 0.012))
+            + 0.030 * sin(x * 5.2 - k * 1.3 - t * 0.07);
+        float f = y - curve;
+        float along = 0.35 + 0.65 * smoothstep(0.0, 1.0, 0.5 + 0.5 * sin(x * 3.1 + k * 1.7 + t * 0.06));
+        float3 tone = mix(glow.rgb, k < 2.0 ? float3(1.0) : leaf.rgb * 1.5, 0.35);
+        col += tone * along * (0.24 * exp(-abs(f) * 260.0) + 0.15 * exp(-max(f, 0.0) * 9.0) * smoothstep(-0.004, 0.004, f));
     }
 
-    // Dos colinas brillantes
-    float far = 0.81 + 0.035 * sin(x * 4.2 + 2.6);
-    float near = 0.89 - 0.050 * sin(x * 3.4 + 0.3);
-    float aa = 1.5 / res.y;
-    float3 farGrass = mix(leaf.rgb * 1.10 + 0.14, leaf.rgb * 0.80, smoothstep(0.0, 0.15, y - far));
-    col = mix(col, farGrass, smoothstep(-aa, aa, y - far));
-    col += float3(0.35) * exp(-abs(y - far) * 190.0);
-    float3 nearGrass = mix(leaf.rgb * 1.18 + 0.10, leaf.rgb * 0.55, smoothstep(0.0, 0.19, y - near));
-    col = mix(col, nearGrass, smoothstep(-aa, aa, y - near));
-    col += float3(0.42) * exp(-abs(y - near) * 210.0);
-
-    // Burbujas: borde irisado, brillo superior y reflejo inferior
-    for (int i = 0; i < 14; i++) {
+    // Burbujas finas, unas nítidas y otras fuera de foco
+    for (int i = 0; i < 7; i++) {
         float4 bubble = bubbles[i];
         float2 b = (p - bubble.xy) / bubble.z;
         float d = length(b);
-        if (d < 1.03) {
-            float inside = smoothstep(1.03, 0.97, d);
-            float rim = pow(min(d, 1.0), 5.0);
-            float3 iris = 0.5 + 0.5 * cos(float3(0.0, 2.1, 4.2) + atan(b.y, b.x) * 2.0 + bubble.w);
-            float spot = smoothstep(0.30, 0.08, length((b - float2(-0.38, -0.46)) * float2(1.0, 1.5)));
-            float low = smoothstep(0.62, 0.92, d) * smoothstep(0.3, 1.0, dot(b, float2(0.55, 0.83)));
-            // La película tiñe el borde, para que la burbuja también se note sobre fondos claros
-            col = mix(col, mix(top.rgb, iris, 0.55), inside * rim * 0.50);
-            col += inside * (rim * 0.30 + 0.05 + spot * 0.95 + low * 0.45);
+        if (d < 1.35) {
+            float soft = bubble.w;
+            float inside = smoothstep(1.0 + soft, 1.0 - soft, d);
+            float rim = pow(min(d, 1.0), 7.0);
+            float light = 0.5 - 0.5 * dot(b, float2(0.5, 0.86));
+            float spot = smoothstep(0.17 + soft, 0.02, length((b - float2(-0.40, -0.50)) * float2(1.0, 1.4)));
+            col += inside * mix(float3(1.0), glow.rgb, 0.4)
+                * (rim * (0.12 + 0.30 * light) + 0.025 + spot * 0.55 * (1.0 - soft * 2.0));
         }
     }
 
-    // Destellos en cruz
+    // Destellos: puntos de luz muy tenues
     for (int i = 0; i < 6; i++) {
-        float2 s = abs(p - sparks[i].xy);
-        col += sparks[i].z * 0.0011 / (s.x * s.y * 900.0 + (s.x + s.y) * 0.9 + 0.0012) * smoothstep(0.06, 0.0, s.x + s.y);
+        float2 s = p - sparks[i].xy;
+        col += float3(1.0) * sparks[i].z * (0.55 * exp(-dot(s, s) * 90000.0) + 0.10 * exp(-dot(s, s) * 5000.0));
     }
+
+    // Grano imperceptible para que los degradados no muestren franjas
+    col += (grain(xy) - 0.5) / 160.0;
     return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
 }
 """
@@ -125,29 +109,31 @@ private fun hash(n: Float) = fract(sin(n * 127.1f) * 437.585f)
 private fun RuntimeShader.setParticles(width: Float, t: Float, bubbles: FloatArray, sparks: FloatArray) {
     for (i in 0 until BUBBLES) {
         val k = i + 1f
-        val rise = fract(k * 0.570f + 0.13f + t * (0.012f + 0.018f * hash(k * 9.1f)))
-        bubbles[i * 4] = width * fract(k * 0.755f + 0.07f) + 0.022f * sin(t * 0.5f + k * 2f)
-        bubbles[i * 4 + 1] = 1.10f - rise * 1.25f
-        bubbles[i * 4 + 2] = 0.016f + 0.058f * fract(k * 0.382f).pow(1.7f)
-        bubbles[i * 4 + 3] = k
+        val rise = fract(k * 0.570f + 0.13f + t * (0.006f + 0.008f * hash(k * 9.1f)))
+        val radius = 0.012f + 0.062f * fract(k * 0.382f).pow(1.7f)
+        bubbles[i * 4] = width * fract(k * 0.755f + 0.07f) + 0.012f * sin(t * 0.3f + k * 2f)
+        bubbles[i * 4 + 1] = 1.12f - rise * 1.28f
+        bubbles[i * 4 + 2] = radius
+        // Las grandes parecen estar más cerca y fuera de foco
+        bubbles[i * 4 + 3] = if (radius > 0.04f) 0.22f else 0.05f
     }
     for (i in 0 until SPARKS) {
         val k = i + 20f
         sparks[i * 3] = width * hash(k * 2.3f)
         sparks[i * 3 + 1] = 0.05f + 0.72f * hash(k * 4.9f)
-        sparks[i * 3 + 2] = (0.5f + 0.5f * sin(t * (0.6f + hash(k)) + k * 2.4f)).pow(4)
+        sparks[i * 3 + 2] = (0.5f + 0.5f * sin(t * (0.3f + 0.4f * hash(k)) + k * 2.4f)).pow(4)
     }
     setFloatUniform("bubbles", bubbles)
     setFloatUniform("sparks", sparks)
 }
 
-private const val BUBBLES = 14
+private const val BUBBLES = 7
 private const val SPARKS = 6
 
 /** El cielo se dibuja a menor resolución: es suave y así gasta bastante menos. */
 private const val SKY_SCALE = 0.67f
 
-/** Recibe el fondo ya desenfocado y lo convierte en una lente con bordes y brillo de gel. */
+/** Recibe el fondo ya desenfocado y lo convierte en una lente de vidrio fino. */
 private const val GLASS = """
 uniform shader content;
 uniform float2 size;
@@ -179,17 +165,15 @@ half4 main(float2 xy) {
                         content.eval(xy - shift * 1.12).b);
     col = mix(col, tint.rgb, tint.a);
 
-    // Brillo de gel en la mitad superior
+    // Luz difusa que entra por arriba
     float y = xy.y / size.y;
-    float curve = 0.47 - 0.07 * (p.x / c.x) * (p.x / c.x);
-    col += gloss * mix(0.60, 0.16, clamp(y / curve, 0.0, 1.0)) * smoothstep(curve + 0.02, curve - 0.02, y) * (1.0 - k * 0.4);
-    col += gloss * 0.38 * smoothstep(0.62, 1.05, y);
+    col += gloss * (0.55 * smoothstep(0.75, 0.0, y) + 0.20 * smoothstep(0.6, 1.0, y));
 
-    // Reflejos del borde: luz arriba a la izquierda, rebote abajo a la derecha
+    // Filo fino: luz arriba a la izquierda, rebote abajo a la derecha
     float light = dot(n, float2(-0.51, -0.86));
-    float line = smoothstep(-1.8 * dp, -0.5 * dp, d);
-    col += line * (0.16 + 0.68 * max(light, 0.0) + 0.36 * max(-light, 0.0));
-    col += k * k * 0.10;
+    float line = smoothstep(-1.1 * dp, -0.3 * dp, d);
+    col += line * (0.10 + 0.50 * max(light, 0.0) + 0.24 * max(-light, 0.0));
+    col += k * k * 0.05;
 
     float alpha = clamp(0.5 - d, 0.0, 1.0);
     return half4(half3(clamp(col, 0.0, 1.0)) * alpha, alpha);
