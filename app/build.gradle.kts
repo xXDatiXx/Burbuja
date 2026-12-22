@@ -1,7 +1,13 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// La clave de firma vive fuera del repositorio. Sin ella se usa la de pruebas y también compila.
+val signingFile = File(System.getProperty("user.home"), ".config/burbuja/firma.properties")
+val ownKey = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use(::load) }
+
 android {
     namespace = "app.burbuja"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -12,13 +18,25 @@ android {
         versionCode = 15
         versionName = "1.2"
     }
+    signingConfigs {
+        if (ownKey.isNotEmpty()) create("burbuja") {
+            storeFile = file(ownKey.getProperty("archivo"))
+            storePassword = ownKey.getProperty("clave")
+            keyAlias = ownKey.getProperty("alias")
+            keyPassword = ownKey.getProperty("clave")
+        }
+    }
+    // La licencia de la tipografía viaja dentro de la app.
+    sourceSets["main"].assets.directories.add("../licenses")
     buildTypes {
+        val key = signingConfigs.findByName("burbuja") ?: signingConfigs.getByName("debug")
+        // Misma firma en ambas, para pasar de una a otra sin perder permisos.
+        debug { signingConfig = key }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // App personal: la misma firma que la de pruebas, para actualizar sin perder permisos.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = key
         }
     }
     buildFeatures { compose = true }

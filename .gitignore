@@ -5,3 +5,7 @@ local.properties
 .idea/
 *.iml
 *.apk
+dist/
+*.jks
+*.keystore
+firma.properties
