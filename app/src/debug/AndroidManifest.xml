@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Vista de prueba con datos falsos. Solo adb puede abrirla (permiso DUMP) y no existe en la versión release. -->
+        <activity
+            android:name=".PreviewActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:showWhenLocked="true"
+            android:taskAffinity="app.burbuja.preview" />
+    </application>
+</manifest>

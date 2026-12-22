@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Burbuja</string>
+    <string name="listener_name">Burbuja: detectar música</string>
+</resources>
