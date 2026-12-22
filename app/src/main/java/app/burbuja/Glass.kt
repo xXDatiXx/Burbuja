@@ -3,6 +3,9 @@ package app.burbuja
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -36,10 +39,15 @@ import kotlin.math.sin
 private const val SKY = """
 uniform float2 res;
 uniform float t;
-layout(color) uniform half4 top;
-layout(color) uniform half4 horizon;
-layout(color) uniform half4 leaf;
-layout(color) uniform half4 glow;
+uniform float2 wave; // avance de la ola y sentido
+layout(color) uniform half4 topA;
+layout(color) uniform half4 horizonA;
+layout(color) uniform half4 leafA;
+layout(color) uniform half4 glowA;
+layout(color) uniform half4 topB;
+layout(color) uniform half4 horizonB;
+layout(color) uniform half4 leafB;
+layout(color) uniform half4 glowB;
 uniform float4 bubbles[7]; // centro, radio y desenfoque
 uniform float3 sparks[6];  // centro e intensidad
 
@@ -51,13 +59,21 @@ half4 main(float2 xy) {
     float x = p.x / w;
     float y = p.y;
 
+    // Los colores nuevos entran como una ola desde el lado de la canción nueva
+    float side = wave.y > 0.0 ? 1.0 - x : x;
+    float m = smoothstep(-0.18, 0.18, wave.x * 1.7 - 0.3 - side - 0.06 * sin(y * 5.0 + side * 3.0));
+    float3 top = mix(topA.rgb, topB.rgb, m);
+    float3 horizon = mix(horizonA.rgb, horizonB.rgb, m);
+    float3 leaf = mix(leafA.rgb, leafB.rgb, m);
+    float3 glow = mix(glowA.rgb, glowB.rgb, m);
+
     // Cielo profundo que se aclara hacia abajo, con luz lateral
-    float3 col = mix(top.rgb, horizon.rgb, smoothstep(0.10, 1.05, y) * 0.80);
-    col += glow.rgb * 0.26 * exp(-length((p - float2(w * 0.95, 0.02)) * float2(0.8, 1.2)) * 2.6);
+    float3 col = mix(top, horizon, smoothstep(0.10, 1.05, y) * 0.80);
+    col += glow * 0.26 * exp(-length((p - float2(w * 0.95, 0.02)) * float2(0.8, 1.2)) * 2.6);
 
     // Resplandor verde en el horizonte
     float2 g = (p - float2(w * 0.18, 1.06)) * float2(0.85, 1.5);
-    col = mix(col, leaf.rgb * 1.25, 0.85 * exp(-dot(g, g) * 3.4));
+    col = mix(col, leaf * 1.25, 0.85 * exp(-dot(g, g) * 3.4));
 
     // Velos de luz: un filo fino y una caída sedosa por debajo
     for (int i = 0; i < 4; i++) {
@@ -67,9 +83,12 @@ half4 main(float2 xy) {
             + 0.030 * sin(x * 5.2 - k * 1.3 - t * 0.07);
         float f = y - curve;
         float along = 0.35 + 0.65 * smoothstep(0.0, 1.0, 0.5 + 0.5 * sin(x * 3.1 + k * 1.7 + t * 0.06));
-        float3 tone = mix(glow.rgb, k < 2.0 ? float3(1.0) : leaf.rgb * 1.5, 0.35);
+        float3 tone = mix(glow, k < 2.0 ? float3(1.0) : leaf * 1.5, 0.35);
         col += tone * along * (0.24 * exp(-abs(f) * 260.0) + 0.15 * exp(-max(f, 0.0) * 9.0) * smoothstep(-0.004, 0.004, f));
     }
+
+    // Cresta de la ola
+    col += glow * 0.16 * exp(-(m - 0.5) * (m - 0.5) * 22.0) * step(0.001, wave.x) * step(wave.x, 0.999);
 
     // Burbujas finas, unas nítidas y otras fuera de foco
     for (int i = 0; i < 7; i++) {
@@ -82,7 +101,7 @@ half4 main(float2 xy) {
             float rim = pow(min(d, 1.0), 7.0);
             float light = 0.5 - 0.5 * dot(b, float2(0.5, 0.86));
             float spot = smoothstep(0.17 + soft, 0.02, length((b - float2(-0.40, -0.50)) * float2(1.0, 1.4)));
-            col += inside * mix(float3(1.0), glow.rgb, 0.4)
+            col += inside * mix(float3(1.0), glow, 0.4)
                 * (rim * (0.12 + 0.30 * light) + 0.025 + spot * 0.55 * (1.0 - soft * 2.0));
         }
     }
@@ -106,13 +125,13 @@ private fun hash(n: Float) = fract(sin(n * 127.1f) * 437.585f)
  * Posiciones calculadas aquí, una vez por cuadro. Dentro del shader se repetirían en cada píxel,
  * y además el controlador gráfico del Flip7 se cae al compilarlo.
  */
-private fun RuntimeShader.setParticles(width: Float, t: Float, bubbles: FloatArray, sparks: FloatArray) {
+private fun RuntimeShader.setParticles(width: Float, t: Float, count: Int, bubbles: FloatArray, sparks: FloatArray) {
     for (i in 0 until BUBBLES) {
         val k = i + 1f
         val rise = fract(k * 0.570f + 0.13f + t * (0.006f + 0.008f * hash(k * 9.1f)))
         val radius = 0.012f + 0.062f * fract(k * 0.382f).pow(1.7f)
         bubbles[i * 4] = width * fract(k * 0.755f + 0.07f) + 0.012f * sin(t * 0.3f + k * 2f)
-        bubbles[i * 4 + 1] = 1.12f - rise * 1.28f
+        bubbles[i * 4 + 1] = if (i < count) 1.12f - rise * 1.28f else -9f
         bubbles[i * 4 + 2] = radius
         // Las grandes parecen estar más cerca y fuera de foco
         bubbles[i * 4 + 3] = if (radius > 0.04f) 0.22f else 0.05f
@@ -127,7 +146,14 @@ private fun RuntimeShader.setParticles(width: Float, t: Float, bubbles: FloatArr
     setFloatUniform("sparks", sparks)
 }
 
-private const val BUBBLES = 7
+private fun RuntimeShader.setPalette(suffix: String, c: SkyColors) {
+    setColorUniform("top$suffix", c.top.toArgb())
+    setColorUniform("horizon$suffix", c.horizon.toArgb())
+    setColorUniform("leaf$suffix", c.leaf.toArgb())
+    setColorUniform("glow$suffix", c.glow.toArgb())
+}
+
+private const val BUBBLES = MAX_BUBBLES
 private const val SPARKS = 6
 
 /** El cielo se dibuja a menor resolución: es suave y así gasta bastante menos. */
@@ -181,32 +207,50 @@ half4 main(float2 xy) {
 """
 
 /** El fondo se dibuja una vez por cuadro en una textura que comparten todos los vidrios. */
-class Backdrop(val layer: GraphicsLayer, val time: State<Float>)
+class Backdrop(val layer: GraphicsLayer, val time: State<Float>, val wave: Wave)
+
+/** Paso de una paleta a otra. */
+class Wave(first: SkyColors) {
+    var from = first
+    var to = first
+    var direction = 1
+    val progress = Animatable(1f)
+
+    suspend fun paint(next: SkyColors, direction: Int, animate: Boolean) {
+        if (next == to) return
+        from = to
+        to = next
+        this.direction = direction
+        progress.snapTo(if (animate) 0f else 1f)
+        progress.animateTo(1f, tween(WAVE_MS, easing = FastOutSlowInEasing))
+    }
+}
+
+const val WAVE_MS = 1300
 
 @Composable
-fun rememberBackdrop(time: State<Float>): Backdrop {
+fun rememberBackdrop(time: State<Float>, wave: Wave): Backdrop {
     val layer = rememberGraphicsLayer()
-    return remember(layer, time) {
+    return remember(layer, time, wave) {
         layer.compositingStrategy = CompositingStrategy.Offscreen
-        Backdrop(layer, time)
+        Backdrop(layer, time, wave)
     }
 }
 
 @Composable
-fun Modifier.sky(backdrop: Backdrop, colors: () -> SkyColors): Modifier {
+fun Modifier.sky(backdrop: Backdrop): Modifier {
     val shader = remember { RuntimeShader(SKY) }
     val brush = remember { ShaderBrush(shader) }
     val bubbles = remember { FloatArray(BUBBLES * 4) }
     val sparks = remember { FloatArray(SPARKS * 3) }
     return drawBehind {
-        val c = colors()
+        val wave = backdrop.wave
+        shader.setFloatUniform("wave", wave.progress.value, wave.direction.toFloat())
         shader.setFloatUniform("res", size.width * SKY_SCALE, size.height * SKY_SCALE)
         shader.setFloatUniform("t", backdrop.time.value)
-        shader.setParticles(size.width / size.height, backdrop.time.value, bubbles, sparks)
-        shader.setColorUniform("top", c.top.toArgb())
-        shader.setColorUniform("horizon", c.horizon.toArgb())
-        shader.setColorUniform("leaf", c.leaf.toArgb())
-        shader.setColorUniform("glow", c.glow.toArgb())
+        shader.setParticles(size.width / size.height, backdrop.time.value, Prefs.bubbles, bubbles, sparks)
+        shader.setPalette("A", wave.from)
+        shader.setPalette("B", wave.to)
         val small = IntSize((size.width * SKY_SCALE).toInt(), (size.height * SKY_SCALE).toInt())
         backdrop.layer.record(size = small) { drawRect(brush) }
         drawSky(backdrop)
@@ -232,6 +276,7 @@ fun Modifier.glass(
     return onGloballyPositioned { position = it.positionInRoot() }.drawBehind {
         // Leer el tiempo y los colores hace que el vidrio se actualice junto con el fondo.
         backdrop.time.value
+        backdrop.wave.progress.value
         colors()
         val color = tint()
         if (applied[0] != size || applied[1] != color) {

@@ -3,6 +3,7 @@ package app.burbuja
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
 
 /** Azul profundo con luz verde en el horizonte, teñidos con los colores de la portada. */
@@ -13,6 +14,30 @@ data class SkyColors(
     val glow: Color = Color(0xFFA9DCEB),
     val deep: Color = Color(0xFF06182B),
 ) {
+    /** Aplica la intensidad elegida y, de noche, colores más oscuros y cálidos. */
+    fun tuned(strength: Float, night: Boolean): SkyColors {
+        val plain = SkyColors()
+        fun tune(color: Color, base: Color, light: Float, warmth: Float): Color {
+            val tinted = if (strength <= 1f) lerp(base, color, strength) else saturate(color, strength)
+            if (!night) return tinted
+            val warm = lerp(tinted, Color(0xFFB5713A), warmth)
+            return Color(warm.red * light, warm.green * light, warm.blue * light)
+        }
+        return SkyColors(
+            tune(top, plain.top, 0.42f, 0.08f),
+            tune(horizon, plain.horizon, 0.36f, 0.22f),
+            tune(leaf, plain.leaf, 0.36f, 0.18f),
+            tune(glow, plain.glow, 0.62f, 0.25f),
+            tune(deep, plain.deep, 0.55f, 0f),
+        )
+    }
+
+    private fun saturate(color: Color, amount: Float): Color {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+        return Color.hsv(hsv[0], (hsv[1] * amount).coerceAtMost(1f), hsv[2])
+    }
+
     companion object {
         fun from(art: Bitmap): SkyColors {
             val side = 24

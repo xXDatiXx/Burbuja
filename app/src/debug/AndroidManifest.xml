@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Solo en pruebas: permite revisar los ajustes en la pantalla externa. -->
+        <activity android:name=".SetupActivity" android:showWhenLocked="true" />
+
         <!-- Vista de prueba con datos falsos. Solo adb puede abrirla (permiso DUMP) y no existe en la versión release. -->
         <activity
             android:name=".PreviewActivity"

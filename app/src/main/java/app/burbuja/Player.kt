@@ -8,25 +8,65 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlin.math.roundToInt
 
 const val TAG = "Burbuja"
-const val PAUSE_LIMIT_MS = 5 * 60_000L
+
+data class Song(val title: String = "", val artist: String = "", val art: ImageBitmap? = null) {
+    fun sameTrack(other: Song) = title == other.title && artist == other.artist
+}
+
+/** Botón que ofrece la propia app de música: aleatorio, me gusta... */
+class AppAction(val source: PlaybackState.CustomAction?, val label: String, val icon: ImageBitmap)
+
+data class QueueSong(val id: Long, val title: String, val artist: String)
 
 /** Estado compartido en memoria; nunca se guarda en disco. */
 object Player {
-    var title by mutableStateOf("")
-    var artist by mutableStateOf("")
+    var song by mutableStateOf(Song())
     var playing by mutableStateOf(false)
-    var art by mutableStateOf<ImageBitmap?>(null)
     var colors by mutableStateOf(SkyColors())
     var coverOn by mutableStateOf(false)
     var durationMs by mutableStateOf(0L)
     var playback by mutableStateOf<PlaybackState?>(null)
+    var leftAction by mutableStateOf<AppAction?>(null)
+    var rightAction by mutableStateOf<AppAction?>(null)
     var controller: MediaController? = null
-    /** Solo lo activa la vista de prueba de la versión debug. */
-    var previewing = false
-    var previewUnlocked = false
     var activity: PlayerActivity? = null
+
+    /** Solo la usa la vista de prueba de la versión debug, que no toca la música real. */
+    var preview: Preview? = null
+
+    class Preview(val skip: (Int) -> Unit, val queue: List<QueueSong>) {
+        var unlocked by mutableStateOf(false)
+        var volume = 0.5f
+    }
+
+    // --- Sentido del cambio: 1 = siguiente, -1 = anterior ---
+
+    private var lastSkip = 1
+    private var lastSkipAt = 0L
+
+    /** Si nadie pulsó "anterior" hace un momento, la canción avanzó sola. */
+    fun direction() = if (SystemClock.elapsedRealtime() - lastSkipAt < 3000) lastSkip else 1
+
+    fun skip(direction: Int) {
+        lastSkip = direction
+        lastSkipAt = SystemClock.elapsedRealtime()
+        preview?.let { return it.skip(direction) }
+        controller?.transportControls?.run { if (direction > 0) skipToNext() else skipToPrevious() }
+    }
+
+    fun togglePlay() {
+        if (preview != null) { playing = !playing; return }
+        controller?.transportControls?.run { if (playing) pause() else play() }
+    }
+
+    fun run(action: AppAction) {
+        action.source?.let { controller?.transportControls?.sendCustomAction(it, it.extras) }
+    }
+
+    // --- Posición ---
 
     /** La app de música solo avisa de los cambios; entre avisos la posición se calcula. */
     fun positionMs(): Long {
@@ -37,10 +77,10 @@ object Player {
         return if (durationMs > 0) position.coerceAtMost(durationMs) else position
     }
 
-    fun togglePlay() { controller?.transportControls?.run { if (playing) pause() else play() } }
+    private fun supports(action: Long) = ((playback?.actions ?: 0L) and action) != 0L
+
     /** Algunas apps, o la radio en directo, no permiten mover la canción. */
-    fun canSeek(): Boolean =
-        durationMs > 0 && (previewing || ((playback?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L)
+    fun canSeek() = durationMs > 0 && supports(PlaybackState.ACTION_SEEK_TO)
 
     fun seekTo(ms: Long) {
         val state = playback ?: return
@@ -50,8 +90,36 @@ object Player {
             .setState(state.state, ms, state.playbackSpeed, SystemClock.elapsedRealtime()).build()
     }
 
-    fun next() { controller?.transportControls?.skipToNext() }
-    fun previous() { controller?.transportControls?.skipToPrevious() }
+    // --- Cola y volumen: se leen solo cuando se piden ---
+
+    fun upcoming(): List<QueueSong> {
+        preview?.let { return it.queue }
+        val queue = controller?.queue ?: return emptyList()
+        val current = queue.indexOfFirst { it.queueId == playback?.activeQueueItemId }
+        return queue.drop(current + 1).take(20).map {
+            QueueSong(it.queueId, it.description.title?.toString().orEmpty(), it.description.subtitle?.toString().orEmpty())
+        }
+    }
+
+    fun canJump() = supports(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)
+    fun jumpTo(id: Long) { controller?.transportControls?.skipToQueueItem(id) }
+
+    fun volume(): Float {
+        preview?.let { return it.volume }
+        val info = controller?.playbackInfo ?: return 0f
+        return if (info.maxVolume > 0) info.currentVolume.toFloat() / info.maxVolume else 0f
+    }
+
+    /** Devuelve true cuando cambió de nivel. */
+    fun setVolume(fraction: Float): Boolean {
+        preview?.let { it.volume = fraction; return false }
+        val target = controller ?: return false
+        val info = target.playbackInfo
+        val level = (fraction * info.maxVolume).roundToInt()
+        if (level == info.currentVolume) return false
+        target.setVolumeTo(level, 0)
+        return true
+    }
 
     fun close(reason: String) {
         activity?.let { log("cerrar: $reason"); it.finishAndRemoveTask() }

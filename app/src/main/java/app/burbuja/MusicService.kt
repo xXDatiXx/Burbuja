@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -18,6 +19,7 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.view.Display
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 
 /**
  * Android mantiene vivo este servicio mientras tenga acceso a notificaciones.
@@ -31,10 +33,12 @@ class MusicService : NotificationListenerService() {
     private var current: MediaController? = null
     private var pausedSince: Long? = null
     private var artSource: android.graphics.Bitmap? = null
+    private var actionsKey = ""
+    private val pauseLimitMs get() = Prefs.pauseMinutes * 60_000L
     private var coverWasOn = false
     private var connected = false
 
-    private val expire = Runnable { if (!eligible()) Player.close("5 minutos en pausa") }
+    private val expire = Runnable { if (!eligible()) Player.close("límite de pausa") }
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty()) }
@@ -55,6 +59,7 @@ class MusicService : NotificationListenerService() {
     override fun onListenerConnected() {
         if (connected) return
         connected = true
+        Prefs.load(this)
         log("servicio conectado | ${describeDisplays()}")
         val me = ComponentName(this, MusicService::class.java)
         sessions.addOnActiveSessionsChangedListener(sessionsListener, me, handler)
@@ -69,7 +74,10 @@ class MusicService : NotificationListenerService() {
         Player.coverOn = coverWasOn
     }
 
-    override fun onListenerDisconnected() = stopWatching()
+    override fun onListenerDisconnected() {
+        stopWatching()
+        requestRebind(ComponentName(this, MusicService::class.java))
+    }
 
     override fun onDestroy() {
         stopWatching()
@@ -86,7 +94,8 @@ class MusicService : NotificationListenerService() {
         controllers.forEach { (controller, callback) -> controller.unregisterCallback(callback) }
         controllers = emptyMap()
         handler.removeCallbacksAndMessages(null)
-        Player.close("servicio desconectado")
+        // Android a veces reconecta enseguida: solo se cierra si no vuelve.
+        handler.postDelayed({ if (!connected) Player.close("servicio desconectado") }, 3000)
     }
 
     // --- Música ---
@@ -103,8 +112,8 @@ class MusicService : NotificationListenerService() {
     }
 
     private fun refresh() {
-        if (Player.previewing) return
-        val list = controllers.keys
+        if (Player.preview != null) return
+        val list = controllers.keys.filter { it.packageName !in Prefs.ignoredApps && it.packageName != TELECOM }
         val next = list.firstOrNull { it.isPlaying() }
             ?: list.firstOrNull { it.sessionToken == current?.sessionToken }
             ?: list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED }
@@ -120,7 +129,7 @@ class MusicService : NotificationListenerService() {
                 pausedSince = if (sameSession && Player.playing) SystemClock.elapsedRealtime()
                 else next.playbackState?.lastPositionUpdateTime ?: 0L
             }
-            val left = pausedSince!! + PAUSE_LIMIT_MS - SystemClock.elapsedRealtime()
+            val left = pausedSince!! + pauseLimitMs - SystemClock.elapsedRealtime()
             handler.postDelayed(expire, left.coerceAtLeast(0) + 50)
         }
         if (Player.playing != playing || !sameSession) {
@@ -128,8 +137,6 @@ class MusicService : NotificationListenerService() {
         }
         current = next
         Player.playing = playing
-        Player.title = next?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-        Player.artist = next?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         Player.controller = next
         Player.playback = next?.playbackState
         Player.durationMs = next?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
@@ -139,10 +146,37 @@ class MusicService : NotificationListenerService() {
         }
         if (bitmap !== artSource) {
             artSource = bitmap
-            Player.art = bitmap?.asImageBitmap()
             Player.colors = bitmap?.let(SkyColors::from) ?: SkyColors()
         }
+        Player.song = Song(
+            next?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
+            next?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(),
+            if (bitmap === shownArt?.first) shownArt?.second else bitmap?.asImageBitmap().also { shownArt = bitmap to it },
+        )
+        refreshActions(next)
         if (next == null) Player.close("ya no hay música")
+    }
+
+    private var shownArt: Pair<android.graphics.Bitmap?, androidx.compose.ui.graphics.ImageBitmap?>? = null
+
+    /** Coloca a la izquierda el orden de reproducción y a la derecha "me gusta", si la app los ofrece. */
+    private fun refreshActions(from: MediaController?) {
+        val offered = from?.playbackState?.customActions.orEmpty()
+        val key = offered.joinToString(prefix = from?.packageName.orEmpty()) { "${it.action}/${it.icon}" }
+        if (key == actionsKey) return
+        actionsKey = key
+        fun find(words: Regex) = offered.firstOrNull { words.containsMatchIn("${it.action} ${it.name}") }
+        val like = find(Regex("like|collection|favou?rite|heart|thumb|save|love", RegexOption.IGNORE_CASE))
+        val order = find(Regex("shuffle|aleatori", RegexOption.IGNORE_CASE)) ?: find(Regex("repeat|repetir", RegexOption.IGNORE_CASE))
+        fun load(action: PlaybackState.CustomAction?): AppAction? {
+            val icon = action?.let {
+                runCatching { Icon.createWithResource(from!!.packageName, it.icon).loadDrawable(this)?.toBitmap(96, 96) }.getOrNull()
+            } ?: return null
+            return AppAction(action, action.name.toString(), icon.asImageBitmap())
+        }
+        Player.leftAction = load(order)
+        Player.rightAction = load(like)
+        log("acciones de la app: ofrecidas=${offered.size} aleatorio=${Player.leftAction != null} gusta=${Player.rightAction != null}")
     }
 
     private fun MediaController.isPlaying() = when (playbackState?.state) {
@@ -154,7 +188,7 @@ class MusicService : NotificationListenerService() {
     private fun eligible(): Boolean {
         if (current == null) return false
         val since = pausedSince ?: return true
-        return SystemClock.elapsedRealtime() - since < PAUSE_LIMIT_MS
+        return SystemClock.elapsedRealtime() - since < pauseLimitMs
     }
 
     // --- Pantallas ---
@@ -209,4 +243,6 @@ class MusicService : NotificationListenerService() {
         Display.STATE_DOZE, Display.STATE_DOZE_SUSPEND -> "DOZE"
         else -> "$state"
     }
+
+    private companion object { const val TELECOM = "com.android.server.telecom" }
 }

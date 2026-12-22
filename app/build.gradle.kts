@@ -9,8 +9,17 @@ android {
         applicationId = "app.burbuja"
         minSdk = 33
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.8.1-sobrio"
+        versionCode = 10
+        versionName = "0.9"
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // App personal: la misma firma que la de pruebas, para actualizar sin perder permisos.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -21,5 +30,6 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.activity:activity-compose:1.13.1")
 }

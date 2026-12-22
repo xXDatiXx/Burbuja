@@ -14,40 +14,50 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.graphics.asImageBitmap
 
-/** adb shell am start --display 1 -n app.burbuja/.PreviewActivity --es a FFE85D04 --es b FF3A0CA3 */
+/** Datos falsos para revisar el diseño: adb shell am start --display 1 -n app.burbuja/.PreviewActivity --ez night true */
 class PreviewActivity : ComponentActivity() {
+    private val songs = listOf(
+        Triple("Tarde naranja", 0xFFE85D04, 0xFFFFB703), Triple("Azul y coral", 0xFF0077B6, 0xFFEF476F),
+        Triple("Un título larguísimo para comprobar que nada se desborda", 0xFF2D6A4F, 0xFF95D5B2),
+    )
+    private var index = 0
+    private var mine: Player.Preview? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Prefs.load(this)
         window.insetsController?.hide(WindowInsets.Type.systemBars())
-        val a = intent.getStringExtra("a")
-        val b = intent.getStringExtra("b") ?: a
-        val art = a?.let { cover(it.toLong(16).toInt(), b!!.toLong(16).toInt()) }
-        val playing = !intent.getBooleanExtra("paused", false)
-        Player.previewing = true
-        Player.previewUnlocked = false
-        if (intent.getBooleanExtra("unlocked", false)) {
-            window.decorView.postDelayed({ Player.previewUnlocked = true }, 2500)
-        }
-        Player.controller = null
-        Player.title = intent.getStringExtra("title") ?: "Canción de prueba"
-        Player.artist = intent.getStringExtra("artist") ?: "Artista de prueba"
-        Player.art = art?.asImageBitmap()
-        Player.colors = art?.let(SkyColors::from) ?: SkyColors()
+        mine = Player.Preview(::skip, List(12) { QueueSong(it.toLong(), "Canción ${it + 1}", "Artista de prueba") })
+        Player.preview = mine
+        if (intent.getBooleanExtra("unlocked", false)) window.decorView.postDelayed({ mine?.unlocked = true }, 1200)
+        index = intent.getIntExtra("song", 0)
+        Player.playing = !intent.getBooleanExtra("paused", false)
         Player.durationMs = 214_000
-        Player.playing = playing
-        Player.playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO).setState(
-            if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-            96_000, 1f, SystemClock.elapsedRealtime(),
-        ).build()
         Player.coverOn = true
-        setContent { PlayerScreen(onSwipeUp = ::finish) }
+        show()
+        val night = intent.getBooleanExtra("night", false)
+        setContent { PlayerScreen(onSwipeUp = ::finish, night = night) }
         window.decorView.postDelayed(::finish, 60_000)
     }
 
+    private fun skip(direction: Int) {
+        log("prueba: cambio $direction")
+        index = (index + direction + songs.size) % songs.size
+        window.decorView.postDelayed(::show, 120)
+    }
+
+    private fun show() {
+        val (title, a, b) = songs[index]
+        val art = cover(a.toInt(), b.toInt())
+        Player.colors = SkyColors.from(art)
+        Player.song = Song(title, "Artista de prueba", art.asImageBitmap())
+        Player.playback = PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO)
+            .setState(PlaybackState.STATE_PLAYING, 96_000, 1f, SystemClock.elapsedRealtime()).build()
+    }
+
     override fun onDestroy() {
-        Player.previewing = false
-        Player.previewUnlocked = false
+        if (Player.preview === mine) Player.preview = null
         super.onDestroy()
     }
 
