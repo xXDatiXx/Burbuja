@@ -7,10 +7,11 @@ Creada por [**@xXDatiXx**](https://github.com/xXDatiXx) · [**ArenasLabs**](http
 
 [**Descargar la última versión**](https://github.com/xXDatiXx/Burbuja/releases/latest)
 
-<p>
-  <img src="docs/clasico.png" width="49%" alt="Reproductor en estilo Clásico: portada, título, barra de progreso ondulada y controles">
-  <img src="docs/cola.png" width="49%" alt="Cola de canciones abierta sobre un panel de vidrio, en estilo Portada">
-</p>
+| Clásico | Vinilo |
+|---|---|
+| <img src="docs/clasico.png" alt="Estilo Clásico: portada pequeña en un panel de vidrio sobre un cielo con burbujas"> | <img src="docs/vinilo.png" alt="Estilo Vinilo: un disco con la portada en el centro"> |
+| **Portada** | **Cola** |
+| <img src="docs/portada.png" alt="Estilo Portada: la imagen llena la pantalla y se funde con su color"> | <img src="docs/cola.png" alt="Cola de canciones abierta sobre un panel de vidrio"> |
 
 ## Qué hace
 
