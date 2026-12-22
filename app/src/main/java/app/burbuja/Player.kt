@@ -31,6 +31,8 @@ object Player {
     var playback by mutableStateOf<PlaybackState?>(null)
     var leftAction by mutableStateOf<AppAction?>(null)
     var rightAction by mutableStateOf<AppAction?>(null)
+    /** Si la app de música comparte su cola. */
+    var hasQueue by mutableStateOf(false)
     var controller: MediaController? = null
     var activity: PlayerActivity? = null
 

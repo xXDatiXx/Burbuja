@@ -35,6 +35,7 @@ class PreviewActivity : ComponentActivity() {
         Player.playing = !intent.getBooleanExtra("paused", false)
         Player.durationMs = 214_000
         Player.coverOn = true
+        Player.hasQueue = true
         show()
         val night = intent.getBooleanExtra("night", false)
         setContent { PlayerScreen(onSwipeUp = ::finish, night = night) }

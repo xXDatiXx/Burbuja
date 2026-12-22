@@ -93,7 +93,23 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                LockStatus(backdrop, colors, notice) { locked = it; if (it && !Prefs.queueWhileLocked) queue = null }
+                val toggleQueue = {
+                    val songs = Player.upcoming()
+                    when {
+                        queue != null -> queue = null
+                        locked && !Prefs.queueWhileLocked -> notice = Notice("Desbloquea para ver la cola")
+                        songs.isEmpty() -> notice = Notice("No hay más canciones en la cola")
+                        else -> queue = songs
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(32.dp)) {
+                    Box(Modifier.align(Alignment.Center)) {
+                        LockStatus(backdrop, colors, notice) { locked = it; if (it && !Prefs.queueWhileLocked) queue = null }
+                    }
+                    if (Player.hasQueue) Box(Modifier.align(Alignment.CenterEnd)) {
+                        QueueButton(queue != null, backdrop, colors, toggleQueue)
+                    }
+                }
                 Box(
                     Modifier
                         .graphicsLayer {
@@ -110,14 +126,7 @@ fun PlayerScreen(onSwipeUp: () -> Unit, night: Boolean = isSystemInDarkTheme()) 
                         transitionSpec = { fadeIn(tween(260, 90)) togetherWith fadeOut(tween(120)) }, label = "cola",
                     ) { showQueue ->
                         if (showQueue) QueueList(queue.orEmpty()) { queue = null }
-                        else SongCard(moving) {
-                            val songs = Player.upcoming()
-                            when {
-                                locked && !Prefs.queueWhileLocked -> notice = Notice("Desbloquea para ver la cola")
-                                songs.isEmpty() -> notice = Notice("Esta app no comparte la cola")
-                                else -> queue = songs
-                            }
-                        }
+                        else SongCard(moving, toggleQueue)
                     }
                 }
                 Controls(backdrop, colors, night)

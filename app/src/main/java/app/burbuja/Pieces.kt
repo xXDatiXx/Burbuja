@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -180,6 +181,36 @@ fun LockStatus(backdrop: Backdrop, colors: () -> SkyColors, notice: Notice?, onL
     }
 }
 
+/** Abre y cierra la cola. Hermano del candado: mismo vidrio, encendido cuando está abierta. */
+@Composable
+fun QueueButton(open: Boolean, backdrop: Backdrop, colors: () -> SkyColors, onClick: () -> Unit) {
+    val view = LocalView.current
+    val lit by animateFloatAsState(if (open) 1f else 0f, tween(300), label = "cola")
+    val ink = lerp(LocalPaper.current, Ink, lit)
+    Box(
+        Modifier
+            .requiredHeight(48.dp) // zona táctil más alta que el vidrio, sin empujar el resto
+            .semantics { contentDescription = if (open) "Cerrar la cola" else "Ver la cola" }
+            .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
+                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(44.dp, 32.dp).glass(
+                backdrop, 16.dp,
+                {
+                    val c = colors()
+                    lerp(c.deep.copy(alpha = 0.34f), lerp(Color.White, c.glow, 0.22f).copy(alpha = 0.86f), lit)
+                },
+                colors, gloss = 0.08f,
+            ),
+            contentAlignment = Alignment.Center,
+        ) { Canvas(Modifier.size(17.dp, 13.dp)) { queueIcon(ink) } }
+    }
+}
+
 /** Botón que ofrece la app de música; si no lo ofrece, queda el hueco para que nada se mueva. */
 @Composable
 fun AppActionButton(action: AppAction?, colors: () -> SkyColors) {
@@ -309,6 +340,17 @@ fun DrawScope.speakerIcon(level: Float, color: Color) {
             Offset((0.52f - radius) * w, (0.5f - radius) * h), Size(2 * radius * w, 2 * radius * h),
             style = Stroke(w * 0.09f, cap = StrokeCap.Round),
         )
+    }
+}
+
+/** Una lista con la canción actual marcada arriba. */
+fun DrawScope.queueIcon(color: Color) {
+    val line = 1.8f.dp.toPx()
+    drawPath(
+        Path().apply { moveTo(0f, 0f); lineTo(size.width * 0.27f, size.height * 0.22f); lineTo(0f, size.height * 0.44f); close() }, color,
+    )
+    listOf(0.42f to 0.2f, 0f to 0.62f, 0f to 1f).forEach { (from, y) ->
+        drawLine(color, Offset(from * size.width, y * size.height), Offset(size.width, y * size.height), line, StrokeCap.Round)
     }
 }
 

@@ -9,8 +9,8 @@ android {
         applicationId = "app.burbuja"
         minSdk = 33
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.9"
+        versionCode = 11
+        versionName = "0.9.1"
     }
     buildTypes {
         release {

@@ -16,7 +16,7 @@ pantalla externa, aparece sobre el bloqueo y controla la app que esté sonando.
 - Deslizar la canción a los lados: cambiarla.
 - Doble toque en la portada: pausar o reproducir.
 - Mantener pulsada la canción y mover el dedo: volumen.
-- Tocar el título: ver la cola.
+- Botón de lista (arriba a la derecha) o tocar el título: ver la cola.
 - Deslizar hacia arriba: desbloquear.
 
 ## Compilar

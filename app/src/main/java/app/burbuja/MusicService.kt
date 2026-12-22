@@ -10,6 +10,7 @@ import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -106,6 +107,7 @@ class MusicService : NotificationListenerService() {
             object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
+                override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = refresh()
             }.also { callback -> it.registerCallback(callback, handler) }
         }
         refresh()
@@ -138,6 +140,7 @@ class MusicService : NotificationListenerService() {
         current = next
         Player.playing = playing
         Player.controller = next
+        Player.hasQueue = !next?.queue.isNullOrEmpty()
         Player.playback = next?.playbackState
         Player.durationMs = next?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         val bitmap = next?.metadata?.run {

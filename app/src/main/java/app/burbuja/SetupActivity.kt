@@ -121,7 +121,7 @@ class SetupActivity : ComponentActivity() {
                 "Desliza la canción a los lados para cambiarla.",
                 "Toca dos veces la portada para pausar.",
                 "Mantén pulsada la canción y mueve el dedo para el volumen.",
-                "Toca el título para ver la cola.",
+                "Toca el botón de lista o el título para ver la cola.",
                 "Desliza hacia arriba para desbloquear.",
             ).forEach { Text(it, style = text(16, 400), color = muted()) }
         }
